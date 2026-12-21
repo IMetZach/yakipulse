@@ -1,0 +1,75 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+# Distro packaging sets GOTOOLCHAIN=local. Keep CI on the same path so a
+# patch-level go directive or a toolchain line cannot regress unnoticed.
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: go.mod directive
+        run: |
+          line="$(awk '/^go /{print; exit}' go.mod)"
+          if ! echo "$line" | grep -Eq '^go [0-9]+\.[0-9]+$'; then
+            echo "go directive must be major.minor only (no patch): $line"
+            exit 1
+          fi
+          if grep -Eq '^toolchain ' go.mod; then
+            echo "toolchain line is forbidden in go.mod"
+            exit 1
+          fi
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "gofmt needed on:"; echo "$unformatted"; exit 1
+          fi
+      - name: go mod tidy
+        run: go mod tidy -diff
+      - name: go vet
+        env:
+          CGO_ENABLED: "0"
+        run: go vet ./...
+      - name: go test
+        env:
+          CGO_ENABLED: "0"
+        run: go test ./...
+      - name: go test race
+        run: go test -race -count=1 ./...
+      - name: cgo files
+        run: test -z "$(go list -f '{{join .CgoFiles ","}}' ./...)"
+      - name: offline build
+        env:
+          CGO_ENABLED: "0"
+          GOPROXY: "off"
+        run: GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 go build ./...
+      - name: dependency licenses
+        run: |
+          go install github.com/google/go-licenses@v1.6.0
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          go-licenses check ./... \
+            --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC

@@ -1,2 +1,80 @@
-# yakipulse
-A terminal ROM sorter that toasts your collection into perfect order. Neon-fast matching, 1G1R sorting, and region preferences, all inside a Daifuku TUI. Sends updates to MochiMux when the job’s done. Part of the NuriNet suite.
+# YakiPulse
+
+YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
+
+**Phase 01** is the foundation: module, folder standards, config/Replay schema, and CLI skeleton. DAT ingestion, hashing, the sort engine, and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Dependencies are permissive (MIT, BSD, Apache-2.0, ISC).
+
+## Build
+
+```bash
+GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
+```
+
+The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
+
+## CLI (Phase 01)
+
+```bash
+./yakipulse --version
+./yakipulse standards
+./yakipulse replay list
+./yakipulse --help
+```
+
+Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`).
+
+## Folder standards
+
+| Preset | Examples |
+|--------|----------|
+| `batocera` | `nes`, `snes`, `megadrive`, `megacd`, `lynx`, `wswan`, `pcengine`, `mame`, `fbneo` |
+| `es-de` | `genesis`, `segacd`, `atarilynx`, `gc`, `n3ds`, `wonderswan`, `tg16`, `arcade` |
+| `onion` | `FC`, `SFC`, `MD`, `PS`, `ARCADE` |
+
+Per-system folder overrides in config replace the preset name for that canonical system ID.
+
+## Config
+
+Default path: `~/.config/yakipulse/config.toml`.
+
+```toml
+output_dir = "~/roms"
+dat_dir = "~/dats"
+folder_standard = "batocera"   # batocera | es-de | onion
+source_priority = "archived"   # archived | extracted
+uniform_archive = "none"       # none | raw | zip | 7z
+duplicate_policy = "leave"     # leave | move | delete
+multi_duplicate_policy = "numbered"  # numbered | delete_extras
+unmatched_policy = "leave"     # leave | move
+theme = "tokyo-night"          # tokyo-night | tokyo-night-storm | tokyo-night-light
+
+[folders]
+nes = "nes"
+
+[archives]
+mame = "zip"
+
+[headers]
+audit = true
+# auto_strip is rejected: headers are never silently stripped or rewritten
+
+[mcp]
+enabled = false
+```
+
+## Test
+
+```bash
+gofmt -l .
+go mod tidy -diff
+GOTOOLCHAIN=local CGO_ENABLED=0 go vet ./...
+GOTOOLCHAIN=local CGO_ENABLED=0 go test ./...
+go test -race -count=1 ./...
+GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 go build ./...
+```
+
+GitHub Actions runs this set on Linux and macOS (`.github/workflows/test.yml`).

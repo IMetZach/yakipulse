@@ -1,0 +1,4 @@
+github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
+github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/IMetZach/LibNuri v0.0.0-20261221075017-c969abe32924 h1:e1JMXhTwkt3lDWFXyiB6A1iT1GNxAzXecreNQsFpldM=
+github.com/IMetZach/LibNuri v0.0.0-20261221075017-c969abe32924/go.mod h1:lx/ZORoFP7ka6zF8P/1eKwrqEpPUZhamjPMlC4Lim8k=
