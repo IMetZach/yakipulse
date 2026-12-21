@@ -7,6 +7,8 @@
 *.dll
 *.so
 *.dylib
+/yakipulse
+/cmd/yakipulse/yakipulse
 
 # Test binary, built with `go test -c`
 *.test
