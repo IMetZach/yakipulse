@@ -1,16 +1,18 @@
 // Copyright (c) 2026 Zach
 // SPDX-License-Identifier: MIT
 
-// Package cli parses argv, dispatches Phase 01 subcommands, and returns
-// process exit codes.
+// Package cli parses argv, dispatches subcommands, and returns process
+// exit codes.
 package cli
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/IMetZach/yakipulse/internal/config"
+	"github.com/IMetZach/yakipulse/internal/dat"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
@@ -44,6 +46,8 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		return cmdStandards(args[1:], stdout, stderr)
 	case "replay":
 		return cmdReplay(args[1:], stdout, stderr)
+	case "dat":
+		return cmdDAT(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
 		fmt.Fprint(stderr, usage())
@@ -110,6 +114,210 @@ func cmdReplay(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
+func cmdDAT(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, datUsage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	dirFlag, rest, err := takeDirFlag(args[1:])
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse dat %s: %v\n", args[0], err)
+		return ExitUsage
+	}
+	switch args[0] {
+	case "list":
+		if len(rest) > 0 {
+			fmt.Fprintf(stderr, "yakipulse dat list: unexpected argument %q\n", rest[0])
+			return ExitUsage
+		}
+		return cmdDATList(dirFlag, stdout, stderr)
+	case "inspect":
+		if len(rest) != 1 {
+			fmt.Fprint(stderr, "yakipulse dat inspect: need a DAT name or path\n")
+			fmt.Fprint(stderr, datUsage())
+			return ExitUsage
+		}
+		return cmdDATInspect(dirFlag, rest[0], stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "yakipulse dat: unknown subcommand %q\n", args[0])
+		fmt.Fprint(stderr, datUsage())
+		return ExitUsage
+	}
+}
+
+func cmdDATList(dirFlag string, stdout, stderr io.Writer) int {
+	result, code := loadDATDir(dirFlag, stderr)
+	if code != ExitOK {
+		return code
+	}
+	if len(result.Datafiles) == 0 && len(result.Errors) == 0 {
+		fmt.Fprintf(stdout, "no DAT files in %s\n", result.Dir)
+	}
+	for _, df := range result.Datafiles {
+		name := df.Header.Name
+		if name == "" {
+			name = df.Header.SystemHint
+		}
+		fmt.Fprintf(stdout, "%-10s %6d games %6d roms  %s\n", df.Header.Format, df.GameCount(), df.ROMCount(), name)
+		fmt.Fprintf(stdout, "           %s\n", df.DisplayPath())
+	}
+	return reportDATErrors(result, stderr)
+}
+
+func cmdDATInspect(dirFlag, query string, stdout, stderr io.Writer) int {
+	if st, err := os.Stat(query); err == nil && !st.IsDir() {
+		files, err := dat.Load(query)
+		if err != nil {
+			fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+			return ExitError
+		}
+		for i, df := range files {
+			if i > 0 {
+				fmt.Fprintln(stdout)
+			}
+			printDATInspect(stdout, df)
+		}
+		return ExitOK
+	}
+
+	result, code := loadDATDir(dirFlag, stderr)
+	if code != ExitOK {
+		return code
+	}
+	df := dat.FindDatafile(result.Datafiles, query)
+	if df == nil {
+		fmt.Fprintf(stderr, "yakipulse: no DAT matching %q in %s\n", query, result.Dir)
+		reportDATErrors(result, stderr)
+		return ExitError
+	}
+	printDATInspect(stdout, df)
+	return reportDATErrors(result, stderr)
+}
+
+func printDATInspect(stdout io.Writer, df *dat.Datafile) {
+	fmt.Fprintf(stdout, "Name:        %s\n", emptyDash(df.Header.Name))
+	fmt.Fprintf(stdout, "Description: %s\n", emptyDash(df.Header.Description))
+	fmt.Fprintf(stdout, "Version:     %s\n", emptyDash(df.Header.Version))
+	fmt.Fprintf(stdout, "Author:      %s\n", emptyDash(df.Header.Author))
+	fmt.Fprintf(stdout, "Homepage:    %s\n", emptyDash(df.Header.Homepage))
+	fmt.Fprintf(stdout, "System:      %s\n", emptyDash(df.Header.SystemHint))
+	fmt.Fprintf(stdout, "Format:      %s\n", df.Header.Format)
+	fmt.Fprintf(stdout, "Path:        %s\n", df.DisplayPath())
+	fmt.Fprintf(stdout, "Games:       %d\n", df.GameCount())
+	fmt.Fprintf(stdout, "ROMs:        %d\n", df.ROMCount())
+
+	clones, bios, devices, nodump, baddump := 0, 0, 0, 0, 0
+	for _, game := range df.Games {
+		if game.CloneOf != "" {
+			clones++
+		}
+		if game.IsBIOS {
+			bios++
+		}
+		if game.IsDevice {
+			devices++
+		}
+		for _, rom := range game.ROMs {
+			switch rom.Status {
+			case dat.StatusNodump:
+				nodump++
+			case dat.StatusBaddump:
+				baddump++
+			}
+		}
+	}
+	fmt.Fprintf(stdout, "Clones:      %d\n", clones)
+	fmt.Fprintf(stdout, "BIOS:        %d\n", bios)
+	fmt.Fprintf(stdout, "Devices:     %d\n", devices)
+	fmt.Fprintf(stdout, "Nodump:      %d\n", nodump)
+	fmt.Fprintf(stdout, "Baddump:     %d\n", baddump)
+}
+
+func loadDATDir(dirFlag string, stderr io.Writer) (*dat.DirResult, int) {
+	dir, err := resolveDATDir(dirFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return nil, ExitError
+	}
+	result, err := dat.LoadDir(dir)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return nil, ExitError
+	}
+	return result, ExitOK
+}
+
+func reportDATErrors(result *dat.DirResult, stderr io.Writer) int {
+	if result == nil || len(result.Errors) == 0 {
+		return ExitOK
+	}
+	for _, err := range result.Errors {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+	}
+	return ExitError
+}
+
+func resolveDATDir(override string) (string, error) {
+	if strings.TrimSpace(override) != "" {
+		f := config.Default()
+		f.DATDir = override
+		dir, err := f.ResolvedDATDir()
+		if err != nil {
+			return "", err
+		}
+		if dir == "" {
+			return "", fmt.Errorf("dat directory is empty")
+		}
+		return dir, nil
+	}
+	cfg, err := config.LoadOrDefault("")
+	if err != nil {
+		return "", err
+	}
+	dir, err := cfg.ResolvedDATDir()
+	if err != nil {
+		return "", err
+	}
+	if dir == "" {
+		return "", fmt.Errorf("dat directory is not configured; set dat_dir or pass --dir")
+	}
+	return dir, nil
+}
+
+func takeDirFlag(args []string) (string, []string, error) {
+	var dir string
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--dir":
+			if i+1 >= len(args) {
+				return "", nil, fmt.Errorf("--dir requires a path")
+			}
+			dir = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--dir="):
+			dir = strings.TrimPrefix(arg, "--dir=")
+			if dir == "" {
+				return "", nil, fmt.Errorf("--dir requires a path")
+			}
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return dir, rest, nil
+}
+
+func emptyDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "-"
+	}
+	return value
+}
+
 func usage() string {
 	return `yakipulse — terminal ROM sorter and auditor
 
@@ -118,11 +326,13 @@ Usage:
   yakipulse version | --version print version
   yakipulse standards           list built-in folder-standard presets
   yakipulse replay list         list saved Replays
+  yakipulse dat list            list DATs in the configured directory
+  yakipulse dat inspect <name>  summarize one ingested DAT
   yakipulse help | --help       show this help
 
-Phase 01 ships the module foundation, folder standards, TOML config and
-Replay schema, and this CLI skeleton. DAT ingestion, hashing, header
-auditing, the sort engine, and the Daifuku TUI land in later phases.
+Phase 02 adds DAT ingestion for Logiqx XML, ClrMamePro .dat, MAME
+-listxml, and zipped DATs. Hashing, header auditing, the sort engine,
+and the Daifuku TUI land in later phases.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -140,5 +350,12 @@ func replayUsage() string {
   yakipulse replay list    list saved Replays under the config directory
 
 Headless replay runs (yakipulse replay <name>) arrive in a later phase.
+`
+}
+
+func datUsage() string {
+	return `Usage:
+  yakipulse dat list [--dir DIR]           list DATs in DIR or config dat_dir
+  yakipulse dat inspect [--dir DIR] NAME   summarize one DAT by name or path
 `
 }

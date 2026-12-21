@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 01** is the foundation: module, folder standards, config/Replay schema, and CLI skeleton. DAT ingestion, hashing, the sort engine, and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 02** adds DAT ingestion: Logiqx XML, ClrMamePro `.dat`, MAME `-listxml`, and zipped DATs from `dat_dir`. Hashing, the sort engine, and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,14 +16,18 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 01)
+## CLI (Phase 02)
 
 ```bash
 ./yakipulse --version
 ./yakipulse standards
 ./yakipulse replay list
+./yakipulse dat list --dir ~/dats
+./yakipulse dat inspect --dir ~/dats "Nintendo - Nintendo Entertainment System"
 ./yakipulse --help
 ```
+
+`dat list` and `dat inspect` read `dat_dir` from config when `--dir` is omitted. Format detection uses file content, so a No-Intro `.dat` that is actually Logiqx XML still loads.
 
 Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`).
 
