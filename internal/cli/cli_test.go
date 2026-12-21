@@ -37,6 +37,9 @@ func TestVersionAndHelp(t *testing.T) {
 	if !strings.Contains(stdout.String(), "yakipulse standards") {
 		t.Fatalf("help = %q", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "yakipulse dat list") {
+		t.Fatalf("help = %q", stdout.String())
+	}
 }
 
 func TestStandardsListsPresets(t *testing.T) {
@@ -94,6 +97,83 @@ func TestUnknownCommand(t *testing.T) {
 func TestReplayRequiresSubcommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := MainIO([]string{"replay"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestDATListAndInspect(t *testing.T) {
+	dir := t.TempDir()
+	datPath := filepath.Join(dir, "nes.dat")
+	content := `<?xml version="1.0"?>
+<datafile>
+	<header>
+		<name>Nintendo - Nintendo Entertainment System</name>
+		<description>NES</description>
+		<version>1</version>
+		<author>No-Intro</author>
+	</header>
+	<game name="Test Game (USA)">
+		<description>Test Game (USA)</description>
+		<rom name="test.nes" size="16" crc="AABBCCDD" sha1="0123456789ABCDEFFEDCBA9876543210ABCDEF01"/>
+	</game>
+	<game name="Test Game (Japan)" cloneof="Test Game (USA)">
+		<description>Test Game (Japan)</description>
+		<rom name="test-jp.nes" size="16" crc="AABBCCDD" status="baddump"/>
+	</game>
+</datafile>
+`
+	if err := os.WriteFile(datPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"dat", "list", "--dir", dir}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("list exit %d stderr %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Nintendo - Nintendo Entertainment System") || !strings.Contains(out, "logiqx") {
+		t.Fatalf("list = %q", out)
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"dat", "inspect", "--dir", dir, "Nintendo - Nintendo Entertainment System"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("inspect exit %d stderr %s", code, stderr.String())
+	}
+	out = stdout.String()
+	for _, want := range []string{"Author:      No-Intro", "Games:       2", "Clones:      1", "Baddump:     1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("inspect missing %q\n%s", want, out)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"dat", "inspect", datPath}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("inspect path exit %d stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Format:      logiqx") {
+		t.Fatalf("inspect path = %q", stdout.String())
+	}
+}
+
+func TestDATListRequiresDir(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"dat", "list"}, &stdout, &stderr); code != ExitError {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "dat directory is not configured") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestDATRequiresSubcommand(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"dat"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
 }
