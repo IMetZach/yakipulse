@@ -13,6 +13,7 @@ import (
 
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/dat"
+	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
@@ -48,6 +49,8 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		return cmdReplay(args[1:], stdout, stderr)
 	case "dat":
 		return cmdDAT(args[1:], stdout, stderr)
+	case "hash":
+		return cmdHash(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
 		fmt.Fprint(stderr, usage())
@@ -311,6 +314,59 @@ func takeDirFlag(args []string) (string, []string, error) {
 	return dir, rest, nil
 }
 
+func cmdHash(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, hashUsage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	if args[0] != "inspect" {
+		fmt.Fprintf(stderr, "yakipulse hash: unknown subcommand %q\n", args[0])
+		fmt.Fprint(stderr, hashUsage())
+		return ExitUsage
+	}
+	if len(args) != 2 {
+		fmt.Fprint(stderr, "yakipulse hash inspect: need a file, archive, or directory path\n")
+		fmt.Fprint(stderr, hashUsage())
+		return ExitUsage
+	}
+	result, err := hash.HashPath(args[1])
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if len(result.Items) == 0 && len(result.Errors) == 0 {
+		fmt.Fprintf(stdout, "no hashable files in %s\n", result.Root)
+	}
+	for i, item := range result.Items {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		printHashItem(stdout, item)
+	}
+	if len(result.Errors) == 0 {
+		return ExitOK
+	}
+	for _, err := range result.Errors {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+	}
+	return ExitError
+}
+
+func printHashItem(stdout io.Writer, item hash.Item) {
+	fmt.Fprintf(stdout, "Path:    %s\n", item.DisplayPath())
+	fmt.Fprintf(stdout, "Size:    %d\n", item.Digest.Size)
+	fmt.Fprintf(stdout, "CRC32:   %s\n", item.Digest.CRC32)
+	fmt.Fprintf(stdout, "MD5:     %s\n", item.Digest.MD5)
+	fmt.Fprintf(stdout, "SHA1:    %s\n", item.Digest.SHA1)
+	if item.Header.Skip > 0 {
+		fmt.Fprintf(stdout, "Header:  %s (%d bytes skipped for payload hash)\n", item.Header.Format, item.Header.Skip)
+		fmt.Fprintf(stdout, "Payload: size=%d crc32=%s md5=%s sha1=%s\n", item.Payload.Size, item.Payload.CRC32, item.Payload.MD5, item.Payload.SHA1)
+	}
+}
+
 func emptyDash(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "-"
@@ -328,11 +384,12 @@ Usage:
   yakipulse replay list         list saved Replays
   yakipulse dat list            list DATs in the configured directory
   yakipulse dat inspect <name>  summarize one ingested DAT
+  yakipulse hash inspect <path> hash a file, archive, or directory
   yakipulse help | --help       show this help
 
-Phase 02 adds DAT ingestion for Logiqx XML, ClrMamePro .dat, MAME
--listxml, and zipped DATs. Hashing, header auditing, the sort engine,
-and the Daifuku TUI land in later phases.
+Phase 03 hashes source trees and zip/7z members, including headerless
+payload hashes for common cartridge dumps. Header auditing, matching,
+the sort engine, and the Daifuku TUI land in later phases.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -357,5 +414,11 @@ func datUsage() string {
 	return `Usage:
   yakipulse dat list [--dir DIR]           list DATs in DIR or config dat_dir
   yakipulse dat inspect [--dir DIR] NAME   summarize one DAT by name or path
+`
+}
+
+func hashUsage() string {
+	return `Usage:
+  yakipulse hash inspect <path>   hash a file, zip/7z archive, or directory
 `
 }

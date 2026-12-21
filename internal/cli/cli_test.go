@@ -40,6 +40,9 @@ func TestVersionAndHelp(t *testing.T) {
 	if !strings.Contains(stdout.String(), "yakipulse dat list") {
 		t.Fatalf("help = %q", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "yakipulse hash inspect") {
+		t.Fatalf("help = %q", stdout.String())
+	}
 }
 
 func TestStandardsListsPresets(t *testing.T) {
@@ -174,6 +177,42 @@ func TestDATListRequiresDir(t *testing.T) {
 func TestDATRequiresSubcommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := MainIO([]string{"dat"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestHashInspect(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "game.nes")
+	data := append([]byte{'N', 'E', 'S', 0x1a, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, []byte("PAYLOAD-BYTES")...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"hash", "inspect", path}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"CRC32:", "MD5:", "SHA1:", "Header:  iNES", "Payload:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("inspect missing %q\n%s", want, out)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"hash", "inspect", dir}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("dir exit %d stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), path) {
+		t.Fatalf("dir inspect = %q", stdout.String())
+	}
+}
+
+func TestHashRequiresPath(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"hash", "inspect"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
 }
