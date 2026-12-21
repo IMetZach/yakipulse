@@ -43,6 +43,9 @@ func TestVersionAndHelp(t *testing.T) {
 	if !strings.Contains(stdout.String(), "yakipulse hash inspect") {
 		t.Fatalf("help = %q", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "yakipulse audit inspect") {
+		t.Fatalf("help = %q", stdout.String())
+	}
 }
 
 func TestStandardsListsPresets(t *testing.T) {
@@ -213,6 +216,48 @@ func TestHashInspect(t *testing.T) {
 func TestHashRequiresPath(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := MainIO([]string{"hash", "inspect"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestAuditInspect(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "game.nes")
+	payload := append(bytes.Repeat([]byte{0x11}, 16384), bytes.Repeat([]byte{0x22}, 8192)...)
+	data := append([]byte{'N', 'E', 'S', 0x1a, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, payload...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"audit", "inspect", path}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"System:  nes", "Format:  iNES", "Status:  clean", "1 dumps"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("inspect missing %q\n%s", want, out)
+		}
+	}
+
+	dirty := append([]byte(nil), data...)
+	copy(dirty[7:], []byte("DiskDude!"))
+	if err := os.WriteFile(path, dirty, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"audit", "inspect", path}, &stdout, &stderr); code != ExitError {
+		t.Fatalf("dirty exit %d stdout %s", code, stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "DiskDude") || !strings.Contains(stdout.String(), "Status:  flagged") {
+		t.Fatalf("dirty inspect = %q", stdout.String())
+	}
+}
+
+func TestAuditRequiresPath(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"audit", "inspect"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
 }

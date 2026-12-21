@@ -14,6 +14,7 @@ import (
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/dat"
 	"github.com/IMetZach/yakipulse/internal/hash"
+	"github.com/IMetZach/yakipulse/internal/header"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
@@ -51,6 +52,8 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		return cmdDAT(args[1:], stdout, stderr)
 	case "hash":
 		return cmdHash(args[1:], stdout, stderr)
+	case "audit":
+		return cmdAudit(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
 		fmt.Fprint(stderr, usage())
@@ -367,6 +370,76 @@ func printHashItem(stdout io.Writer, item hash.Item) {
 	}
 }
 
+func cmdAudit(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, auditUsage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	if args[0] != "inspect" {
+		fmt.Fprintf(stderr, "yakipulse audit: unknown subcommand %q\n", args[0])
+		fmt.Fprint(stderr, auditUsage())
+		return ExitUsage
+	}
+	if len(args) != 2 {
+		fmt.Fprint(stderr, "yakipulse audit inspect: need a file, archive, or directory path\n")
+		fmt.Fprint(stderr, auditUsage())
+		return ExitUsage
+	}
+	result, err := header.AuditPath(args[1])
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if len(result.Reports) == 0 && len(result.Errors) == 0 {
+		fmt.Fprintf(stdout, "no auditable dumps in %s\n", result.Root)
+	}
+	for i, rep := range result.Reports {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		printAuditReport(stdout, rep)
+	}
+	clean, headerless, flagged := result.Counts()
+	if len(result.Reports) > 0 {
+		fmt.Fprintf(stdout, "\n%d dumps  %d clean  %d headerless  %d flagged\n", len(result.Reports), clean, headerless, flagged)
+	}
+	code := ExitOK
+	if flagged > 0 {
+		code = ExitError
+	}
+	if len(result.Errors) == 0 {
+		return code
+	}
+	for _, err := range result.Errors {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+	}
+	return ExitError
+}
+
+func printAuditReport(stdout io.Writer, rep header.Report) {
+	fmt.Fprintf(stdout, "Path:    %s\n", rep.DisplayPath())
+	fmt.Fprintf(stdout, "System:  %s\n", emptyDash(rep.System))
+	fmt.Fprintf(stdout, "Format:  %s\n", emptyDash(rep.Format))
+	fmt.Fprintf(stdout, "Status:  %s\n", rep.Status)
+	if rep.Header.Skip > 0 {
+		fmt.Fprintf(stdout, "Header:  %s (%d bytes)\n", rep.Header.Format, rep.Header.Skip)
+	} else {
+		fmt.Fprintf(stdout, "Header:  none\n")
+	}
+	if rep.Mapping != "" {
+		fmt.Fprintf(stdout, "Mapping: %s\n", rep.Mapping)
+	}
+	if rep.Order != "" {
+		fmt.Fprintf(stdout, "Order:   %s\n", rep.Order)
+	}
+	for _, issue := range rep.Issues {
+		fmt.Fprintf(stdout, "Issue:   %s\n", issue.String())
+	}
+}
+
 func emptyDash(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "-"
@@ -385,11 +458,12 @@ Usage:
   yakipulse dat list            list DATs in the configured directory
   yakipulse dat inspect <name>  summarize one ingested DAT
   yakipulse hash inspect <path> hash a file, archive, or directory
+  yakipulse audit inspect <path> audit cartridge headers without rewriting them
   yakipulse help | --help       show this help
 
-Phase 03 hashes source trees and zip/7z members, including headerless
-payload hashes for common cartridge dumps. Header auditing, matching,
-the sort engine, and the Daifuku TUI land in later phases.
+Phase 04 audits NES, FDS, SNES, Atari 7800 / Lynx, PC Engine, and N64
+headers. Files are never stripped or rewritten. Matching, the sort
+engine, and the Daifuku TUI land in later phases.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -420,5 +494,11 @@ func datUsage() string {
 func hashUsage() string {
 	return `Usage:
   yakipulse hash inspect <path>   hash a file, zip/7z archive, or directory
+`
+}
+
+func auditUsage() string {
+	return `Usage:
+  yakipulse audit inspect <path>   audit headers in a file, zip/7z archive, or directory
 `
 }
