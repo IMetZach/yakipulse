@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package playlist writes RetroArch .lpl playlists for sorted cartridge
-// and arcade collections. Headers are never stripped or rewritten;
-// playlist CRC values use the DAT or headerless payload checksum.
+// and arcade collections, and multi-disc .m3u playlists for disc sets.
+// Headers are never stripped or rewritten; playlist CRC values use the
+// DAT or headerless payload checksum.
 package playlist
 
 import (

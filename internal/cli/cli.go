@@ -1082,6 +1082,13 @@ func runPipeline(label string, opts pipeline.Options, stdout, stderr io.Writer) 
 	for _, step := range plan.Steps {
 		printSortStep(stdout, step)
 	}
+	for _, list := range result.M3Us {
+		action := "m3u"
+		if plan.DryRun {
+			action = "m3u-plan"
+		}
+		fmt.Fprintf(stdout, "%s %s  (%d discs)\n", action, list.Path, len(list.Entries))
+	}
 	for _, list := range result.Playlists {
 		action := "playlist"
 		if plan.DryRun {
@@ -1089,8 +1096,8 @@ func runPipeline(label string, opts pipeline.Options, stdout, stderr io.Writer) 
 		}
 		fmt.Fprintf(stdout, "%s %s  (%d items)\n", action, list.Path, len(list.File.Items))
 	}
-	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched  %d duplicates  %d steps  %d playlists\n",
-		len(plan.Match.Results), plan.Matched, plan.Filtered, plan.Unmatched, plan.Duplicates, len(plan.Steps), len(result.Playlists))
+	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched  %d duplicates  %d steps  %d playlists  %d m3u\n",
+		len(plan.Match.Results), plan.Matched, plan.Filtered, plan.Unmatched, plan.Duplicates, len(plan.Steps), len(result.Playlists), len(result.M3Us))
 	if len(plan.Errors) == 0 {
 		notice.Complete(pipelineSummary(label, plan, result.Playlists))
 		return ExitOK
@@ -1216,11 +1223,12 @@ Usage:
   yakipulse sort [--dry-run] <path> copy or move matched dumps into the output directory
   yakipulse help | --help       show this help
 
-Phase 09 matches Redump disc images (.bin/.cue, .iso, .chd, .rvz, .cso,
-.pbp). Compressed containers are decoded to raw tracks before hashing.
-Cue sheets tolerate CRLF, whitespace, and filename case. Dreamcast
-GD-ROM CHDs keep GDI track layout. Multi-file bin/cue sets stay intact
-when sorted. Header repair stays explicit. Stdio MCP stays off unless
+Phase 10 groups multi-disc games into .m3u playlists. Discs tagged
+(Disc 1), (Disc 2), and similar markers are ordered across .iso, .chd,
+.rvz, .cso, .pbp, and .bin/.cue sets. Batocera and ES-DE default to a
+<Game>.m3u/ folder; m3u_subfolder = false writes a flat .m3u beside the
+discs. RetroArch .lpl entries point at the .m3u. Phase 09 Redump matching
+stays in place. Header repair stays explicit. Stdio MCP stays off unless
 mcp.enabled is true and the process is started with --headless.
 --config / -c selects config.toml. --mouse opts into Daifuku mouse tracking.
 

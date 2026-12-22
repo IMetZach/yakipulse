@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 09** matches Redump disc images: `.bin`/`.cue`, `.iso`, `.chd`, `.rvz`, `.cso`, and `.pbp`. Compressed containers are decoded to raw tracks before hashing. Cue sheets tolerate CRLF, whitespace, and filename case. Dreamcast GD-ROM CHDs keep GDI track layout. Multi-file bin/cue sets stay intact when sorted. Decoders are documented in [docs/disc.md](docs/disc.md). The TUI, gated stdio MCP, and explicit header repair from Phase 08 stay in place. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 10** groups multi-disc games into `.m3u` playlists. Discs marked `(Disc 1)`, `(Disc 2)`, and similar tags are ordered across `.iso`, `.chd`, `.rvz`, `.cso`, `.pbp`, and `.bin`/`.cue` sets. Batocera and ES-DE default to a `<Game>.m3u/` folder that holds the discs and the playlist; set `m3u_subfolder = false` for a flat `.m3u` beside the discs. RetroArch `.lpl` entries point at the `.m3u` when one is generated. Redump matching from Phase 09 stays in place. See [docs/disc.md](docs/disc.md) and [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,7 +16,7 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 09)
+## CLI (Phase 10)
 
 ```bash
 ./yakipulse
@@ -51,7 +51,7 @@ On a terminal, `yakipulse` with no arguments opens the TUI. `--headless` speaks 
 
 `match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Disc images match on decoded track or ISO hashes from Redump DATs. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
 
-`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Multi-file bin/cue and GDI sets stay intact, including the sheet. Compressed disc containers are placed as the container file. Duplicate and unmatched policies come from config. After a real sort, RetroArch playlists are written to `<output_dir>/playlists/<db_name>.lpl` with cleaned paths, labels, CRC32 values, and `db_name`.
+`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Multi-file bin/cue and GDI sets stay intact, including the sheet. Compressed disc containers are placed as the container file. Multi-disc games get a `.m3u` that lists each disc in order with clean relative paths. Duplicate and unmatched policies come from config. After a real sort, RetroArch playlists are written to `<output_dir>/playlists/<db_name>.lpl` with cleaned paths, labels, CRC32 values, and `db_name`. When a multi-disc `.m3u` exists, the `.lpl` entry points at that playlist.
 
 Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`). A Replay records the same fields as config plus `source`. `yakipulse replay <name>` loads that file and runs the source, DAT, match, sort, and playlist pipeline without the TUI. `--dry-run` plans every action and writes nothing. Completion and error notices go to `MOCHIMUX_NOTIFY_SOCKET` when YakiPulse is running inside MochiMux; outside MochiMux the notice is skipped and the run still succeeds.
 
@@ -85,6 +85,8 @@ region_priority = ["USA", "Europe", "World", "Japan"]
 set_mode = "split"             # fullnonmerged | nonmerged | split | merged
 theme = "tokyo-night"          # tokyo-night | tokyo-night-storm | tokyo-night-light
 mouse = false                  # Daifuku mouse tracking stays off unless true
+# m3u_subfolder defaults on for batocera and es-de, off for onion
+# m3u_subfolder = true         # <Game>.m3u/ holds discs plus <Game>.m3u
 
 [folders]
 nes = "nes"

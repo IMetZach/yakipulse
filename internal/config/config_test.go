@@ -40,6 +40,19 @@ func TestDefaultValidates(t *testing.T) {
 	if f.MouseEnabled() {
 		t.Fatal("mouse tracking should default off")
 	}
+	if !f.UseM3USubfolder() {
+		t.Fatal("batocera should default to the .m3u subfolder layout")
+	}
+	f.FolderStandard = "onion"
+	if f.UseM3USubfolder() {
+		t.Fatal("onion should default to a flat .m3u layout")
+	}
+	off := false
+	f.FolderStandard = "es-de"
+	f.M3USubfolder = &off
+	if f.UseM3USubfolder() {
+		t.Fatal("explicit m3u_subfolder=false should win")
+	}
 }
 
 func TestParseAppliesDefaults(t *testing.T) {
@@ -83,6 +96,13 @@ func TestParseRejectsUnknownAndBadEnums(t *testing.T) {
 	}
 	if _, err := Parse([]byte("set_mode = \"merged-split\"\n"), "bad.toml"); err == nil {
 		t.Fatal("expected invalid set_mode")
+	}
+	f, err := Parse([]byte("m3u_subfolder = false\n"), "m3u.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.UseM3USubfolder() {
+		t.Fatal("parsed m3u_subfolder=false")
 	}
 }
 

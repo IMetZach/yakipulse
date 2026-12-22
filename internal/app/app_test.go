@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/IMetZach/daifuku"
 
 	"github.com/IMetZach/yakipulse/internal/config"
+	"github.com/IMetZach/yakipulse/internal/hash"
 )
 
 func TestCtrlPOpensPaletteAndCtrlKOpensSwitcher(t *testing.T) {
@@ -115,6 +117,78 @@ func TestRepairConfirmDoesNotWriteUntilYes(t *testing.T) {
 	if !bytes.Equal(got, original) {
 		t.Fatal("cancelled repair changed the original")
 	}
+}
+
+func TestSortPlanShowsMultiDiscM3U(t *testing.T) {
+	root := t.TempDir()
+	roms := filepath.Join(root, "roms")
+	dats := filepath.Join(root, "dats")
+	out := filepath.Join(root, "out")
+	if err := os.MkdirAll(roms, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dats, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	one := []byte("TUI-DISC-ONE")
+	two := []byte("TUI-DISC-TWO")
+	if err := os.WriteFile(filepath.Join(roms, "TUI (USA) (Disc 1).iso"), one, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(roms, "TUI (USA) (Disc 2).iso"), two, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item1 := hash.HashBytes(one, "TUI (USA) (Disc 1).iso")
+	item2 := hash.HashBytes(two, "TUI (USA) (Disc 2).iso")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Sony - PlayStation</name></header>
+	<game name="TUI (USA) (Disc 1)"><description>TUI (USA) (Disc 1)</description>
+		<rom name="TUI (USA) (Disc 1).iso" size="` + itoaApp(item1.Digest.Size) + `" crc="` + item1.Digest.CRC32 + `" sha1="` + item1.Digest.SHA1 + `"/>
+	</game>
+	<game name="TUI (USA) (Disc 2)"><description>TUI (USA) (Disc 2)</description>
+		<rom name="TUI (USA) (Disc 2).iso" size="` + itoaApp(item2.Digest.Size) + `" crc="` + item2.Digest.CRC32 + `" sha1="` + item2.Digest.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(dats, "psx.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	off := false
+	cfg.OneGameOneROM = &off
+	cfg.Source = roms
+	cfg.DATDir = dats
+	cfg.OutputDir = out
+	cfg.FolderStandard = "batocera"
+	m, _ := testModelCfg(t, cfg, false)
+	m.openView(ViewSort)
+	found := false
+	for _, line := range m.sortLines {
+		if strings.Contains(line, "m3u-plan") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("sort plan missing m3u: %v", m.sortLines)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Fatal("TUI sort plan wrote output")
+	}
+}
+
+func itoaApp(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
 }
 
 func testModel(t *testing.T, mouse bool) (*Model, *daifuku.Screen) {

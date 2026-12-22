@@ -141,6 +141,10 @@ func Build(opts Options) (*Plan, error) {
 		if opts.Config.SetMode != "" {
 			cfg.SetMode = opts.Config.SetMode
 		}
+		cfg.M3USubfolder = opts.Config.M3USubfolder
+		if opts.Config.FolderStandard != "" {
+			cfg.FolderStandard = opts.Config.FolderStandard
+		}
 		if len(opts.Config.RegionPriority) > 0 {
 			cfg.RegionPriority = opts.Config.RegionPriority
 		}
@@ -330,6 +334,7 @@ func Build(opts Options) (*Plan, error) {
 	}
 
 	plan.Steps = preserveDiscSets(plan, dumps, action, cfg, outDir, claimed)
+	applyMultiDiscLayout(plan, cfg)
 
 	sort.SliceStable(plan.Steps, func(i, j int) bool {
 		if plan.Steps[i].Dest != plan.Steps[j].Dest {
@@ -790,6 +795,9 @@ func destFolder(cfg config.File, outDir, systemID string, unknown bool) (string,
 }
 
 func destROMName(d dump) string {
+	if discImagePath(d.result.Path) {
+		return safeBase(d.result.Path)
+	}
 	if d.result.Selected != nil && d.result.Selected.ROM != nil && d.result.Selected.ROM.Name != "" {
 		return safeBase(d.result.Selected.ROM.Name)
 	}

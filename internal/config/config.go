@@ -79,6 +79,7 @@ type File struct {
 	SetMode              string            `toml:"set_mode,omitempty"`
 	Theme                string            `toml:"theme,omitempty"`
 	Mouse                *bool             `toml:"mouse,omitempty"`
+	M3USubfolder         *bool             `toml:"m3u_subfolder,omitempty"`
 	Headers              Headers           `toml:"headers,omitempty"`
 	MCP                  MCP               `toml:"mcp,omitempty"`
 	Paths                Paths             `toml:"paths,omitempty"`
@@ -278,6 +279,21 @@ func (f File) MouseEnabled() bool {
 	return f.Mouse != nil && *f.Mouse
 }
 
+// M3USubfolder reports whether multi-disc games use the Batocera / ES-DE
+// <Game>.m3u/ layout. When unset, batocera and es-de default on and onion
+// defaults off. A false value writes a flat .m3u beside the discs.
+func (f File) UseM3USubfolder() bool {
+	if f.M3USubfolder != nil {
+		return *f.M3USubfolder
+	}
+	switch strings.ToLower(strings.TrimSpace(f.FolderStandard)) {
+	case "onion":
+		return false
+	default:
+		return true
+	}
+}
+
 // ThemeSearchPaths lists user theme directories: themes beside config.toml,
 // then the shared ~/.config/nuri/themes directory.
 func ThemeSearchPaths() []string {
@@ -440,7 +456,7 @@ func rejectUnknown(md toml.MetaData, path string) error {
 		"folders": true, "source_priority": true, "uniform_archive": true,
 		"archives": true, "duplicate_policy": true, "multi_duplicate_policy": true,
 		"unmatched_policy": true, "action": true, "one_game_one_rom": true, "region_priority": true,
-		"set_mode": true, "theme": true, "mouse": true, "headers": true, "mcp": true, "paths": true,
+		"set_mode": true, "theme": true, "mouse": true, "m3u_subfolder": true, "headers": true, "mcp": true, "paths": true,
 	}
 	knownHeaders := map[string]bool{"audit": true, "auto_strip": true}
 	knownMCP := map[string]bool{"enabled": true}
