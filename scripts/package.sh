@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: MIT
 #
 # Build YakiPulse packages: static CGO_ENABLED=0 binaries, .deb, RPM, and
-# Homebrew tarballs plus a formula. Usage:
+# Homebrew tarballs plus a formula. VERSION, when set, is the stamp and
+# package version (leading "v" is stripped). Otherwise the VERSION file is
+# used. Tagged releases pass VERSION from the git tag.
+# Usage:
 #   scripts/package.sh dist|deb|rpm|homebrew|all|dry-run
 
 set -euo pipefail
@@ -12,7 +15,30 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 MODE="${1:-all}"
-VERSION="$(tr -d '[:space:]' < VERSION)"
+
+resolve_version() {
+	local raw
+	if [ -n "${VERSION:-}" ]; then
+		raw="$VERSION"
+	else
+		raw="$(cat VERSION)"
+	fi
+	raw="$(printf '%s' "$raw" | tr -d '[:space:]')"
+	raw="${raw#v}"
+	if [ -z "$raw" ]; then
+		echo "VERSION is empty" >&2
+		exit 1
+	fi
+	case "$raw" in
+		*[!A-Za-z0-9._~+-]*)
+			echo "invalid VERSION: $raw" >&2
+			exit 1
+			;;
+	esac
+	printf '%s' "$raw"
+}
+
+VERSION="$(resolve_version)"
 DEB_VERSION="${VERSION//-/\~}"
 COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 DATE="$(date -u +%Y-%m-%d)"
@@ -189,15 +215,36 @@ write_formula() {
 	amd="$DIST/yakipulse-${VERSION}-darwin-amd64.tar.gz"
 	sha_arm="$(sha256_file "$arm")"
 	sha_amd="$(sha256_file "$amd")"
-	local url_arm url_amd
+	local sum
+	for sum in "$sha_arm" "$sha_amd"; do
+		if ! [[ "$sum" =~ ^[0-9a-f]{64}$ ]]; then
+			echo "invalid sha256: $sum" >&2
+			exit 1
+		fi
+	done
+	local url_arm url_amd tag
 	if [ -n "${GITHUB_REF_NAME:-}" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
-		url_arm="https://github.com/IMetZach/yakipulse/releases/download/${GITHUB_REF_NAME}/yakipulse-${VERSION}-darwin-arm64.tar.gz"
-		url_amd="https://github.com/IMetZach/yakipulse/releases/download/${GITHUB_REF_NAME}/yakipulse-${VERSION}-darwin-amd64.tar.gz"
+		tag="${GITHUB_REF_NAME}"
+		url_arm="https://github.com/IMetZach/yakipulse/releases/download/${tag}/yakipulse-${VERSION}-darwin-arm64.tar.gz"
+		url_amd="https://github.com/IMetZach/yakipulse/releases/download/${tag}/yakipulse-${VERSION}-darwin-amd64.tar.gz"
 	else
 		url_arm="file://${arm}"
 		url_amd="file://${amd}"
 	fi
+	local url
+	for url in "$url_arm" "$url_amd"; do
+		case "$url" in
+			https://github.com/IMetZach/yakipulse/releases/download/v*/yakipulse-"${VERSION}"-darwin-*.tar.gz) ;;
+			file:///*) ;;
+			*)
+				echo "invalid formula url: $url" >&2
+				exit 1
+				;;
+		esac
+	done
 	cat > "$formula" <<EOF
+# Copyright (c) 2026 Zach
+# SPDX-License-Identifier: MIT
 # typed: false
 # frozen_string_literal: true
 class Yakipulse < Formula
@@ -279,7 +326,15 @@ verify() {
 	local deb rpm
 	for deb in "$DIST"/yakipulse_*.deb; do
 		[ -f "$deb" ] || continue
+		case "$deb" in
+			*"_${DEB_VERSION}_"*) ;;
+			*)
+				echo "deb filename does not carry ${DEB_VERSION}: $deb" >&2
+				exit 1
+				;;
+		esac
 		dpkg-deb -I "$deb" | grep -F "Package: yakipulse"
+		dpkg-deb -I "$deb" | grep -F "Version: ${DEB_VERSION}"
 		dpkg-deb -I "$deb" | grep -F "MIT" || dpkg-deb -c "$deb" | grep -F LICENSE
 		dpkg-deb -c "$deb" | grep -F "./usr/bin/yakipulse"
 		dpkg-deb -c "$deb" | grep -F "yakipulse.1"
@@ -287,14 +342,29 @@ verify() {
 	done
 	for rpm in "$DIST"/yakipulse-*.rpm; do
 		[ -f "$rpm" ] || continue
+		case "$rpm" in
+			*"yakipulse-${DEB_VERSION}-"*) ;;
+			*)
+				echo "rpm filename does not carry ${DEB_VERSION}: $rpm" >&2
+				exit 1
+				;;
+		esac
 		rpm -qip "$rpm" | grep -F "Name        : yakipulse"
+		rpm -qip "$rpm" | grep -F "Version     : ${DEB_VERSION}"
 		rpm -qip "$rpm" | grep -F "License     : MIT"
 		rpm -qlp "$rpm" | grep -F "/usr/bin/yakipulse"
 		echo "verified $rpm"
 	done
 	if [ -f "$DIST/yakipulse.rb" ]; then
 		grep -F "license \"MIT\"" "$DIST/yakipulse.rb"
+		grep -F "version \"${VERSION}\"" "$DIST/yakipulse.rb"
 		grep -F "yakipulse-${VERSION}-darwin-arm64.tar.gz" "$DIST/yakipulse.rb"
+		grep -F "yakipulse-${VERSION}-darwin-amd64.tar.gz" "$DIST/yakipulse.rb"
+		grep -Eq 'sha256 "[0-9a-f]{64}"' "$DIST/yakipulse.rb"
+		if grep -Eq 'version "v' "$DIST/yakipulse.rb"; then
+			echo "formula version must not keep a leading v" >&2
+			exit 1
+		fi
 		echo "verified $DIST/yakipulse.rb"
 	fi
 	# Static binaries: no PT_INTERP on Linux builds when file(1) is available.

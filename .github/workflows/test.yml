@@ -154,6 +154,8 @@ jobs:
             test -f dist/yakipulse-"$(cat VERSION)"-darwin-arm64.tar.gz
             test -f dist/yakipulse-"$(cat VERSION)"-darwin-amd64.tar.gz
             grep -F 'license "MIT"' dist/yakipulse.rb
+            grep -F "version \"$(cat VERSION)\"" dist/yakipulse.rb
+            grep -Eq 'sha256 "[0-9a-f]{64}"' dist/yakipulse.rb
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -173,10 +175,20 @@ jobs:
       - name: install formula from this checkout
         env:
           CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install --build-from-source --HEAD ./packaging/homebrew/yakipulse.rb
+          # Path installs such as ./packaging/homebrew/yakipulse.rb fail with
+          # Invalid tap name './packaging'. Use a temporary local tap instead.
+          command -v go
+          go version
+          export PATH="$(dirname "$(command -v go)"):$PATH"
+          brew tap-new --no-git local/yakipulse
+          formula_dir="$(brew --repository local/yakipulse)/Formula"
+          mkdir -p "$formula_dir"
+          cp packaging/homebrew/yakipulse.rb "$formula_dir/yakipulse.rb"
+          brew install --build-from-source --HEAD local/yakipulse/yakipulse
           yakipulse --version | grep -F "YakiPulse"
           yakipulse --version | grep -F "MIT"
           brew test yakipulse
