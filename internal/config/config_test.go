@@ -37,6 +37,9 @@ func TestDefaultValidates(t *testing.T) {
 	if f.MCPEnabled() {
 		t.Fatal("mcp should default off")
 	}
+	if f.MouseEnabled() {
+		t.Fatal("mouse tracking should default off")
+	}
 }
 
 func TestParseAppliesDefaults(t *testing.T) {

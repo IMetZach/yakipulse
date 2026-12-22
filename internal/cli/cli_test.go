@@ -59,6 +59,9 @@ func TestVersionAndHelp(t *testing.T) {
 	if !strings.Contains(stdout.String(), "yakipulse replay [--dry-run]") {
 		t.Fatalf("help = %q", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "yakipulse tui") {
+		t.Fatalf("help = %q", stdout.String())
+	}
 }
 
 func TestStandardsListsPresets(t *testing.T) {
