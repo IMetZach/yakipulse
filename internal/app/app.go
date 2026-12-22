@@ -48,30 +48,36 @@ const (
 
 // Model is the TUI state. Tests drive Handle without opening a real TTY.
 type Model struct {
-	scr        *daifuku.Screen
-	cfg        config.File
-	configPath string
-	theme      ui.Theme
-	styles     ui.Styles
-	reg        *command.Registry
-	palette    *palette.Palette
-	switcher   *switcher.Switcher
-	browser    *filebrowser.Browser
-	view       View
-	status     string
-	cursor     int
-	width      int
-	height     int
-	quit       bool
-	mouse      bool
-	pick       string
-	confirm    bool
-	confirmMsg string
-	audit      []header.Report
-	plans      []repair.Plan
-	sortLines  []string
-	replays    []string
-	about      []string
+	scr          *daifuku.Screen
+	cfg          config.File
+	configPath   string
+	theme        ui.Theme
+	styles       ui.Styles
+	reg          *command.Registry
+	palette      *palette.Palette
+	switcher     *switcher.Switcher
+	browser      *filebrowser.Browser
+	view         View
+	status       string
+	cursor       int
+	width        int
+	height       int
+	quit         bool
+	mouse        bool
+	pick         string
+	confirm      bool
+	confirmYes   bool
+	confirmMsg   string
+	confirmPlane *daifuku.Plane
+	confirmX     int
+	confirmY     int
+	confirmW     int
+	confirmH     int
+	audit        []header.Report
+	plans        []repair.Plan
+	sortLines    []string
+	replays      []string
+	about        []string
 }
 
 // Options start a TUI session.
@@ -181,12 +187,26 @@ func (m *Model) Handle(ev daifuku.Event) bool {
 		if m.switcher != nil {
 			m.switcher.Offer(ev)
 		}
+		if m.confirm {
+			m.mountConfirm()
+		}
 		return true
 	}
 	if m.browser != nil && m.browser.IsOpen() {
 		consumed := m.browser.Offer(ev)
 		m.finishPick()
 		return consumed || true
+	}
+	if m.palette != nil && m.palette.IsOpen() && m.palette.Offer(ev) {
+		m.finishPalette()
+		return true
+	}
+	if m.switcher != nil && m.switcher.IsOpen() && m.switcher.Offer(ev) {
+		m.finishSwitcher()
+		return true
+	}
+	if m.confirm {
+		return m.handleConfirm(ev)
 	}
 	if m.palette != nil && m.palette.Offer(ev) {
 		m.finishPalette()
@@ -195,9 +215,6 @@ func (m *Model) Handle(ev daifuku.Event) bool {
 	if m.switcher != nil && m.switcher.Offer(ev) {
 		m.finishSwitcher()
 		return true
-	}
-	if m.confirm {
-		return m.handleConfirm(ev)
 	}
 	key, ok := ev.(daifuku.KeyEvent)
 	if !ok {
@@ -259,22 +276,18 @@ func (m *Model) handleKey(ev daifuku.KeyEvent) bool {
 	return false
 }
 
-func (m *Model) handleConfirm(ev daifuku.Event) bool {
-	key, ok := ev.(daifuku.KeyEvent)
-	if !ok {
-		return true
+// Confirming reports whether a repair confirmation is showing.
+func (m *Model) Confirming() bool { return m != nil && m.confirm }
+
+// ConfirmYes reports whether the Yes button holds focus on the confirm modal.
+func (m *Model) ConfirmYes() bool { return m != nil && m.confirm && m.confirmYes }
+
+// ConfirmPlane is the live confirm overlay. Tests read cells from it.
+func (m *Model) ConfirmPlane() *daifuku.Plane {
+	if m == nil {
+		return nil
 	}
-	if key.Key.Code == daifuku.KeyEscape || (key.Key.Code == daifuku.KeyRune && (key.Key.Rune == 'n' || key.Key.Rune == 'N')) {
-		m.confirm = false
-		m.status = "repair cancelled; originals unchanged"
-		return true
-	}
-	if key.Key.Code == daifuku.KeyEnter || (key.Key.Code == daifuku.KeyRune && (key.Key.Rune == 'y' || key.Key.Rune == 'Y')) {
-		m.confirm = false
-		m.applyRepair()
-		return true
-	}
-	return true
+	return m.confirmPlane
 }
 
 func (m *Model) move(delta int) {
@@ -453,9 +466,6 @@ func (m *Model) ThemeName() string {
 	}
 	return m.theme.Name
 }
-
-// Confirming reports whether a repair confirmation is showing.
-func (m *Model) Confirming() bool { return m != nil && m.confirm }
 
 func (m *Model) sourcePath() string {
 	path, _ := m.cfg.ResolvedSource()
