@@ -126,25 +126,44 @@ func splitCue(line string) []string {
 }
 
 // Resolve returns the on-disk path of a cue FILE name. Lookup is relative to
-// the cue directory and ignores filename case.
+// the cue directory and ignores filename case. The returned path uses the
+// directory entry's real name so case-insensitive filesystems do not keep
+// the cue sheet's spelling.
 func (c *Cue) Resolve(name string) (string, error) {
 	if c == nil {
 		return "", fmt.Errorf("missing cue")
 	}
-	dir := filepath.Dir(c.Path)
-	direct := filepath.Join(dir, filepath.FromSlash(strings.ReplaceAll(name, "\\", "/")))
-	if _, err := os.Stat(direct); err == nil {
-		return direct, nil
+	return resolveBeside(c.Path, name)
+}
+
+// resolveBeside finds name next to sheet. An exact directory entry wins;
+// otherwise a case-insensitive match returns that entry's real name.
+func resolveBeside(sheet, name string) (string, error) {
+	rel := filepath.FromSlash(strings.ReplaceAll(name, "\\", "/"))
+	dir := filepath.Dir(sheet)
+	if parent := filepath.Dir(rel); parent != "." && parent != "" {
+		dir = filepath.Join(dir, parent)
 	}
-	want := strings.ToLower(filepath.Base(strings.ReplaceAll(name, "\\", "/")))
+	want := filepath.Base(rel)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		direct := filepath.Join(filepath.Dir(sheet), rel)
+		if _, statErr := os.Stat(direct); statErr == nil {
+			return direct, nil
+		}
 		return "", err
 	}
+	var fold string
 	for _, ent := range entries {
-		if strings.ToLower(ent.Name()) == want {
+		if ent.Name() == want {
 			return filepath.Join(dir, ent.Name()), nil
 		}
+		if fold == "" && strings.EqualFold(ent.Name(), want) {
+			fold = ent.Name()
+		}
+	}
+	if fold != "" {
+		return filepath.Join(dir, fold), nil
 	}
 	return "", fmt.Errorf("cue references missing file %s", name)
 }
