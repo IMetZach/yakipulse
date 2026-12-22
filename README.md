@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 05** matches hashed dumps against ingested DATs, applies 1G1R region preferences, and expands MAME/FBNeo set modes. Headered dumps match through the headerless payload hash. Headers are never stripped or rewritten; audit flags stay attached to match results. The sort engine and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 06** copies or moves matched dumps into the output directory using the selected folder standard and overrides. Source priority, uniform archive format, duplicate policy, multi-duplicate numbering, and unmatched `leave` / `move` are honored. `--dry-run` plans every action before any write. Headers are never stripped or rewritten. Playlists and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,7 +16,7 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 05)
+## CLI (Phase 06)
 
 ```bash
 ./yakipulse --version
@@ -27,6 +27,8 @@ The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHA
 ./yakipulse hash inspect ~/roms/nes
 ./yakipulse audit inspect ~/roms/nes
 ./yakipulse match inspect --dir ~/dats ~/roms/nes
+./yakipulse sort --dry-run --dir ~/dats --out ~/sorted ~/roms/nes
+./yakipulse sort --dir ~/dats --out ~/sorted ~/roms/nes
 ./yakipulse --help
 ```
 
@@ -37,6 +39,8 @@ The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHA
 `audit inspect` walks the same paths and reports header status for NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, PC Engine, and N64 byte order. Dirty bytes, size mismatches, checksum problems, and non-canonical N64 dumps are flagged. Headers are never stripped or rewritten.
 
 `match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
+
+`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Duplicate and unmatched policies come from config.
 
 Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`).
 
@@ -63,6 +67,7 @@ uniform_archive = "none"       # none | raw | zip | 7z
 duplicate_policy = "leave"     # leave | move | delete
 multi_duplicate_policy = "numbered"  # numbered | delete_extras
 unmatched_policy = "leave"     # leave | move
+action = "copy"                # copy | move
 one_game_one_rom = true
 region_priority = ["USA", "Europe", "World", "Japan"]
 set_mode = "split"             # fullnonmerged | nonmerged | split | merged

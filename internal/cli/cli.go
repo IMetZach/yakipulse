@@ -16,6 +16,7 @@ import (
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/header"
 	"github.com/IMetZach/yakipulse/internal/match"
+	romsort "github.com/IMetZach/yakipulse/internal/sort"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
@@ -57,6 +58,8 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		return cmdAudit(args[1:], stdout, stderr)
 	case "match":
 		return cmdMatch(args[1:], stdout, stderr)
+	case "sort":
+		return cmdSort(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
 		fmt.Fprint(stderr, usage())
@@ -647,6 +650,159 @@ func printGameSet(stdout io.Writer, set match.GameSet) {
 	}
 }
 
+func cmdSort(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, sortUsage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	opts, rest, err := takeSortFlags(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse sort: %v\n", err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprint(stderr, "yakipulse sort: need a file, archive, or directory path\n")
+		fmt.Fprint(stderr, sortUsage())
+		return ExitUsage
+	}
+	cfg, err := config.LoadOrDefault("")
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if opts.standard != "" {
+		cfg.FolderStandard = opts.standard
+	}
+	if opts.out != "" {
+		cfg.OutputDir = opts.out
+	}
+	if opts.dir != "" {
+		cfg.DATDir = opts.dir
+	}
+	if err := cfg.Validate(); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	datDir, err := cfg.ResolvedDATDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	outDir, err := cfg.ResolvedOutputDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	plan, err := romsort.Run(romsort.Options{
+		Config:    cfg,
+		Source:    rest[0],
+		DATDir:    datDir,
+		OutputDir: outDir,
+		Action:    opts.action,
+		DryRun:    opts.dryRun,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if plan.DryRun {
+		fmt.Fprintln(stdout, "dry-run: no files written")
+	}
+	for _, step := range plan.Steps {
+		printSortStep(stdout, step)
+	}
+	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched  %d duplicates  %d steps\n",
+		len(plan.Match.Results), plan.Matched, plan.Filtered, plan.Unmatched, plan.Duplicates, len(plan.Steps))
+	if len(plan.Errors) == 0 {
+		return ExitOK
+	}
+	for _, err := range plan.Errors {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+	}
+	return ExitError
+}
+
+type sortFlags struct {
+	dir      string
+	out      string
+	standard string
+	action   string
+	dryRun   bool
+}
+
+func takeSortFlags(args []string) (sortFlags, []string, error) {
+	var flags sortFlags
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--dir":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--dir requires a path")
+			}
+			flags.dir = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--dir="):
+			flags.dir = strings.TrimPrefix(arg, "--dir=")
+			if flags.dir == "" {
+				return flags, nil, fmt.Errorf("--dir requires a path")
+			}
+		case arg == "--out":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--out requires a path")
+			}
+			flags.out = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--out="):
+			flags.out = strings.TrimPrefix(arg, "--out=")
+			if flags.out == "" {
+				return flags, nil, fmt.Errorf("--out requires a path")
+			}
+		case arg == "--standard":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--standard requires batocera, es-de, or onion")
+			}
+			flags.standard = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--standard="):
+			flags.standard = strings.TrimPrefix(arg, "--standard=")
+		case arg == "--copy":
+			flags.action = "copy"
+		case arg == "--move":
+			flags.action = "move"
+		case arg == "--dry-run":
+			flags.dryRun = true
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return flags, rest, nil
+}
+
+func printSortStep(stdout io.Writer, step romsort.Step) {
+	dest := step.Dest
+	if dest == "" {
+		dest = "-"
+	}
+	fmt.Fprintf(stdout, "%-8s %s -> %s", step.Kind, step.DisplaySource(), dest)
+	if step.Reason != "" {
+		fmt.Fprintf(stdout, "  (%s)", step.Reason)
+	}
+	fmt.Fprintln(stdout)
+	if step.Header.Skip > 0 {
+		fmt.Fprintf(stdout, "         header %s (%d bytes; dump unchanged)\n", step.Header.Format, step.Header.Skip)
+	}
+	if step.Audit != nil {
+		fmt.Fprintf(stdout, "         audit %s\n", step.Audit.Status)
+		for _, issue := range step.Audit.Issues {
+			fmt.Fprintf(stdout, "         issue %s\n", issue.String())
+		}
+	}
+}
+
 func emptyDash(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "-"
@@ -667,11 +823,12 @@ Usage:
   yakipulse hash inspect <path> hash a file, archive, or directory
   yakipulse audit inspect <path> audit cartridge headers without rewriting them
   yakipulse match inspect <path> match dumps against DATs and apply 1G1R
+  yakipulse sort [--dry-run] <path> copy or move matched dumps into the output directory
   yakipulse help | --help       show this help
 
-Phase 05 matches hashed dumps against ingested DATs, applies 1G1R region
-preferences, and expands MAME/FBNeo set modes. Headers are never stripped
-or rewritten. The sort engine and the Daifuku TUI land in later phases.
+Phase 06 sorts matched dumps into the output directory using the selected
+folder standard. Dry-run plans every action before any write. Headers are
+never stripped or rewritten. Playlists and the Daifuku TUI land later.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -715,5 +872,12 @@ func matchUsage() string {
 	return `Usage:
   yakipulse match inspect [--dir DIR] [--mode MODE] [--regions LIST] [--1g1r|--no-1g1r] <path>
       match a file, zip/7z archive, or directory against ingested DATs
+`
+}
+
+func sortUsage() string {
+	return `Usage:
+  yakipulse sort [--dry-run] [--dir DIR] [--out DIR] [--standard NAME] [--copy|--move] <path>
+      copy or move matched dumps into the output directory
 `
 }
