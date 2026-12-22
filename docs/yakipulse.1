@@ -1,0 +1,127 @@
+.TH YAKIPULSE 1 "December 2026" "YakiPulse" "NuriNet"
+.SH NAME
+yakipulse \- terminal ROM sorter and auditor
+.SH SYNOPSIS
+.B yakipulse
+[\fB\-\-config\fR|\fB\-c\fR \fIfile\fR]
+[\fB\-\-mouse\fR]
+.br
+.B yakipulse tui
+.br
+.B yakipulse \-\-headless
+[\fB\-\-config\fR|\fB\-c\fR \fIfile\fR]
+.br
+.B yakipulse version
+|
+.B \-\-version
+|
+.B \-V
+.br
+.B yakipulse
+.I command
+[\fIargs\fR]
+.SH DESCRIPTION
+.B YakiPulse
+(\fByakipulse\fR) is a terminal ROM sorter and auditor for emulators. It
+matches DATs, applies 1G1R and region preferences, audits ROM headers
+without silently rewriting them, writes RetroArch playlists and
+multi-disc
+.B .m3u
+files, and can replay a saved sort from the CLI. Drawing goes through
+Daifuku. Shared suite packages come from LibNuri. Part of the NuriNet
+suite.
+.PP
+On a terminal,
+.B yakipulse
+with no arguments opens the TUI.
+.B Ctrl+P
+opens the command palette.
+.B Ctrl+K
+opens the quick switcher. Directory picks use the LibNuri file browser.
+Mouse tracking stays off unless
+.B \-\-mouse
+or config
+.B mouse = true
+is set.
+.SH COMMANDS
+.TP
+.B tui
+Open the Daifuku terminal UI.
+.TP
+.B version
+Print version, commit, build date, source, suite, and MIT license.
+.TP
+.B standards
+List built-in folder-standard presets.
+.TP
+.B replay list
+List saved Replays.
+.TP
+.B replay [\-\-dry\-run] \fIname\fR
+Run a saved Replay headlessly.
+.TP
+.B dat list
+List DATs in the configured directory.
+.TP
+.B dat inspect \fIname\fR
+Summarize one ingested DAT.
+.TP
+.B hash inspect \fIpath\fR
+Hash a file, archive, disc image, or directory.
+.TP
+.B audit inspect \fIpath\fR
+Audit cartridge headers without rewriting them.
+.TP
+.B audit plan \fIpath\fR
+Plan header repairs without writing.
+.TP
+.B audit repair [\-\-apply] \fIpath\fR
+Write backups and new files after
+.BR \-\-apply .
+Originals stay unchanged.
+.TP
+.B match inspect \fIpath\fR
+Match dumps and disc images against DATs and apply 1G1R.
+.TP
+.B sort [\-\-dry\-run] \fIpath\fR
+Copy or move matched dumps into the output directory.
+.TP
+.B completion bash|zsh|fish
+Print a shell completion script.
+.TP
+.B help
+Show help.
+.SH OPTIONS
+.TP
+.BR \-\-config ", " \-c " " \fIfile\fR
+Select the TOML config file. Default:
+.IR ~/.config/yakipulse/config.toml .
+.TP
+.B \-\-headless
+Serve stdio MCP on stdin and stdout only when
+.B mcp.enabled
+is true. Logs go to the state directory, never stdout.
+.TP
+.B \-\-mouse
+Opt into Daifuku mouse tracking.
+.TP
+.BR \-\-version ", " \-V
+Print the version report.
+.TP
+.BR \-\-help ", " \-h
+Show help.
+.SH FILES
+.TP
+.I ~/.config/yakipulse/config.toml
+Default configuration.
+.TP
+.I ~/.config/yakipulse/replays/\fIname\fR.toml
+Saved Replays.
+.SH LICENSE
+MIT. See the
+.B LICENSE
+file. Dependencies are permissive (MIT, BSD, Apache-2.0, ISC).
+.SH SEE ALSO
+Project:
+.UR https://github.com/IMetZach/yakipulse
+.UE

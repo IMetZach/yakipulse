@@ -71,7 +71,7 @@ type Model struct {
 	plans      []repair.Plan
 	sortLines  []string
 	replays    []string
-	about      [4]string
+	about      []string
 }
 
 // Options start a TUI session.
@@ -116,12 +116,7 @@ func New(scr *daifuku.Screen, opts Options) (*Model, error) {
 		m.switcher = switcher.New(scr, th)
 		m.switcher.SetTitle("YakiPulse Jump")
 	}
-	m.about = [4]string{
-		"YakiPulse",
-		version.String(),
-		"https://github.com/IMetZach/yakipulse",
-		"MIT",
-	}
+	m.about = version.AboutLines()
 	m.register()
 	m.refreshSwitcher()
 	return m, nil
@@ -310,7 +305,7 @@ func (m *Model) listLen() int {
 	case ViewReplay:
 		return len(m.replays)
 	case ViewAbout:
-		return 4
+		return len(m.about)
 	}
 	return 0
 }
@@ -412,7 +407,7 @@ func (m *Model) refreshSwitcher() {
 		{ID: "repair", Title: "Repair", Description: "safe header repair", Category: "view"},
 		{ID: "sort", Title: "Sort", Description: "dry-run sort plan", Category: "view"},
 		{ID: "replay", Title: "Replays", Description: "saved Replays", Category: "view"},
-		{ID: "about", Title: "About", Description: "version and license", Category: "view"},
+		{ID: "about", Title: "About", Description: "version, commit, build date, and license", Category: "view"},
 	}
 	for _, name := range m.replays {
 		items = append(items, switcher.Item{ID: "replay:" + name, Title: name, Description: "saved Replay", Category: "replay"})

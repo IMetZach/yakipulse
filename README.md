@@ -2,25 +2,82 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 10** groups multi-disc games into `.m3u` playlists. Discs marked `(Disc 1)`, `(Disc 2)`, and similar tags are ordered across `.iso`, `.chd`, `.rvz`, `.cso`, `.pbp`, and `.bin`/`.cue` sets. Batocera and ES-DE default to a `<Game>.m3u/` folder that holds the discs and the playlist; set `m3u_subfolder = false` for a flat `.m3u` beside the discs. RetroArch `.lpl` entries point at the `.m3u` when one is generated. Redump matching from Phase 09 stays in place. See [docs/disc.md](docs/disc.md) and [docs/plans/build-plan.md](docs/plans/build-plan.md).
+Phase 10 groups multi-disc games into `.m3u` playlists. Discs marked `(Disc 1)`, `(Disc 2)`, and similar tags are ordered across `.iso`, `.chd`, `.rvz`, `.cso`, `.pbp`, and `.bin`/`.cue` sets. Batocera and ES-DE default to a `<Game>.m3u/` folder that holds the discs and the playlist; set `m3u_subfolder = false` for a flat `.m3u` beside the discs. RetroArch `.lpl` entries point at the `.m3u` when one is generated. Redump matching from Phase 09 stays in place. See [docs/disc.md](docs/disc.md) and [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
-## License
+Packaging ships a static `CGO_ENABLED=0` binary for Homebrew (macOS 13+, `arm64` and `amd64`), RPM (Fedora and openSUSE, `x86_64`), and `.deb` (Debian and Ubuntu, plus Raspberry Pi OS `amd64` / `arm64` / `armhf`). See [BUILD.md](BUILD.md).
 
-MIT. See [LICENSE](LICENSE). Dependencies are permissive (MIT, BSD, Apache-2.0, ISC).
+## Install
+
+Version, commit, and build date are stamped into the binary with `-ldflags`. `yakipulse --version` prints version, commit, build date, MIT license, and suite/repo info.
+
+### Homebrew
+
+Until a NuriNet tap is published, install the formula from a checkout:
+
+```bash
+brew install --HEAD ./packaging/homebrew/yakipulse.rb
+```
+
+A tagged release attaches `yakipulse-<version>-darwin-arm64.tar.gz`, `yakipulse-<version>-darwin-amd64.tar.gz`, and a generated `yakipulse.rb`.
+
+### RPM (Fedora / openSUSE)
+
+```bash
+sudo dnf install ./yakipulse-*.x86_64.rpm
+sudo zypper install ./yakipulse-*.x86_64.rpm
+```
+
+One static RPM serves both distributions. The package declares no library dependencies.
+
+### .deb (Debian / Ubuntu)
+
+```bash
+sudo apt install ./yakipulse_*_amd64.deb
+# Raspberry Pi OS: yakipulse_*_arm64.deb or yakipulse_*_armhf.deb
+```
+
+`armhf` is built with `GOARM=6`.
+
+### go install
+
+```bash
+GOTOOLCHAIN=local CGO_ENABLED=0 go install github.com/IMetZach/yakipulse/cmd/yakipulse@latest
+```
+
+`go install` does not stamp `-ldflags`. The binary then reads `VERSION` when that file is beside it or in a parent directory, and otherwise reports `unknown` plus any VCS data from the Go build info.
 
 ## Build
 
 ```bash
-GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
+make build
+# or
+GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath \
+  -ldflags "-X github.com/IMetZach/yakipulse/internal/version.stamped=$(cat VERSION)" \
+  -o yakipulse ./cmd/yakipulse
 ```
 
-The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
+The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo. `make build` also stamps commit and build date. See [BUILD.md](BUILD.md).
 
-## CLI (Phase 10)
+## TUI
+
+On a terminal, `yakipulse` with no arguments opens the Daifuku UI. Tokyo Night is the default theme (`tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`).
+
+| Key | Action |
+|-----|--------|
+| `Ctrl+P` | Command palette (About, audit, sort plan, Replays, theme, quit) |
+| `Ctrl+K` | Quick switcher |
+| Enter on Source / DAT / Output | LibNuri file browser |
+| `--mouse` or `mouse = true` | Opt-in Daifuku mouse tracking |
+| `q` | Quit |
+
+About is on both `Ctrl+P` and `Ctrl+K`. It shows version, commit, build date, `https://github.com/IMetZach/yakipulse`, NuriNet, and MIT.
+
+## CLI
 
 ```bash
 ./yakipulse
 ./yakipulse tui
+./yakipulse --mouse
 ./yakipulse --headless --config ~/.config/yakipulse/config.toml
 ./yakipulse --version
 ./yakipulse standards
@@ -36,10 +93,11 @@ The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHA
 ./yakipulse match inspect --dir ~/dats ~/roms/nes
 ./yakipulse sort --dry-run --dir ~/dats --out ~/sorted ~/roms/nes
 ./yakipulse sort --dir ~/dats --out ~/sorted ~/roms/nes
+./yakipulse completion bash
 ./yakipulse --help
 ```
 
-On a terminal, `yakipulse` with no arguments opens the TUI. `--headless` speaks MCP on stdin and stdout only when `[mcp] enabled = true`. Logs go to the state directory, never stdout. `--config` / `-c` selects the TOML file.
+`--headless` speaks MCP on stdin and stdout only when `[mcp] enabled = true`. Logs go to the state directory, never stdout. `--config` / `-c` selects the TOML file.
 
 `dat list` and `dat inspect` read `dat_dir` from config when `--dir` is omitted. Format detection uses file content, so a No-Intro `.dat` that is actually Logiqx XML still loads.
 
@@ -115,6 +173,11 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go vet ./...
 GOTOOLCHAIN=local CGO_ENABLED=0 go test ./...
 go test -race -count=1 ./...
 GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0 go build ./...
+make package-dry-run
 ```
 
-GitHub Actions runs this set on Linux and macOS (`.github/workflows/test.yml`).
+GitHub Actions runs this set on Linux and macOS (`.github/workflows/test.yml`), cross-builds every package architecture, and dry-runs `.deb`, RPM, and Homebrew artifacts on pull requests. A future `v*` tag attaches those artifacts to a GitHub Release (`.github/workflows/release.yml`).
+
+## License
+
+MIT. See [LICENSE](LICENSE). Dependencies are permissive (MIT, BSD, Apache-2.0, ISC). The About overlay and `yakipulse --version` print the SPDX identifier `MIT`.

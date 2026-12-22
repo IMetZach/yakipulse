@@ -14,6 +14,7 @@ import (
 
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/hash"
+	"github.com/IMetZach/yakipulse/internal/version"
 )
 
 func TestCtrlPOpensPaletteAndCtrlKOpensSwitcher(t *testing.T) {
@@ -70,6 +71,62 @@ func TestFileBrowserOverlayBlocksSuiteChords(t *testing.T) {
 	m.Handle(ctrl('p'))
 	if !m.PaletteOpen() {
 		t.Fatal("Ctrl+P did not open the palette after the browser closed")
+	}
+}
+
+func TestAboutFromPaletteAndSwitcher(t *testing.T) {
+	m, _ := testModel(t, false)
+	if !m.Handle(ctrl('p')) {
+		t.Fatal("Ctrl+P was not handled")
+	}
+	if !m.PaletteOpen() {
+		t.Fatal("Ctrl+P did not open the palette")
+	}
+	for _, r := range "About" {
+		m.Handle(runeKey(r))
+	}
+	m.Handle(key(daifuku.KeyEnter))
+	if m.PaletteOpen() {
+		t.Fatal("Enter left the palette open")
+	}
+	if m.CurrentView() != ViewAbout {
+		t.Fatalf("palette About view = %q", m.CurrentView())
+	}
+	assertAboutDrawn(t, m)
+
+	m.openView(ViewHome)
+	if !m.Handle(ctrl('k')) {
+		t.Fatal("Ctrl+K was not handled")
+	}
+	if !m.SwitcherOpen() {
+		t.Fatal("Ctrl+K did not open the switcher")
+	}
+	for _, r := range "About" {
+		m.Handle(runeKey(r))
+	}
+	m.Handle(key(daifuku.KeyEnter))
+	if m.SwitcherOpen() {
+		t.Fatal("Enter left the switcher open")
+	}
+	if m.CurrentView() != ViewAbout {
+		t.Fatalf("switcher About view = %q", m.CurrentView())
+	}
+	assertAboutDrawn(t, m)
+}
+
+func assertAboutDrawn(t *testing.T, m *Model) {
+	t.Helper()
+	m.Draw()
+	var body strings.Builder
+	for y := 2; y < 2+len(m.about); y++ {
+		body.WriteString(m.RootText(y))
+		body.WriteByte('\n')
+	}
+	got := body.String()
+	for _, line := range version.AboutLines() {
+		if !strings.Contains(got, line) {
+			t.Errorf("About overlay missing %q\n%s", line, got)
+		}
 	}
 }
 
