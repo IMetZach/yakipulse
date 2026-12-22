@@ -287,7 +287,7 @@ func TestReplaySaveLoadList(t *testing.T) {
 
 func TestUnknownFolderOverride(t *testing.T) {
 	t.Parallel()
-	_, err := Parse([]byte("[folders]\ndreamcast = \"dc\"\n"), "bad.toml")
+	_, err := Parse([]byte("[folders]\n3do = \"3do\"\n"), "bad.toml")
 	if err == nil {
 		t.Fatal("expected unknown system error")
 	}

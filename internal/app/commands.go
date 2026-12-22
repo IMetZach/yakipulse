@@ -40,7 +40,7 @@ func (m *Model) register() {
 		m.beginRepairConfirm()
 		return nil
 	})
-	add("sort-plan", "Plan sort", "Dry-run the sort into the output directory", "sort", func(context.Context) error {
+	add("sort-plan", "Plan sort", "Dry-run the sort, including Redump disc images, into the output directory", "sort", func(context.Context) error {
 		m.openView(ViewSort)
 		return nil
 	})

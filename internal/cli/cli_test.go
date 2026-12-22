@@ -13,6 +13,7 @@ import (
 
 	"github.com/IMetZach/LibNuri/notify"
 	"github.com/IMetZach/yakipulse/internal/config"
+	"github.com/IMetZach/yakipulse/internal/disc"
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/playlist"
 )
@@ -325,6 +326,56 @@ func TestMatchInspect(t *testing.T) {
 	}
 	if !bytes.Equal(got, headered) {
 		t.Fatal("match inspect rewrote the dump")
+	}
+}
+
+func TestMatchInspectCSO(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	datDir := filepath.Join(root, "dats")
+	romDir := filepath.Join(root, "roms")
+	if err := os.MkdirAll(datDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(romDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	iso := []byte("CLI-CSO-ISO-PAYLOAD-BYTES")
+	csoPath := filepath.Join(romDir, "game.cso")
+	if err := disc.WriteCSO(csoPath, iso); err != nil {
+		t.Fatal(err)
+	}
+	item := hash.HashBytes(iso, "game.iso")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Sony - PlayStation Portable</name></header>
+	<game name="CLI Disc (USA)">
+		<description>CLI Disc (USA)</description>
+		<rom name="game.iso" size="` + fmtIntCLI(item.Digest.Size) + `" crc="` + item.Digest.CRC32 + `" sha1="` + item.Digest.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(datDir, "psp.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(csoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"match", "inspect", "--dir", datDir, csoPath}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "Status:  matched") || !strings.Contains(out, "CLI Disc (USA)") {
+		t.Fatalf("match inspect CSO output:\n%s", out)
+	}
+	after, err := os.ReadFile(csoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("match inspect rewrote the CSO")
 	}
 }
 

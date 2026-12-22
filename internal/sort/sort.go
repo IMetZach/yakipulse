@@ -329,6 +329,8 @@ func Build(opts Options) (*Plan, error) {
 		plan.Steps = append(plan.Steps, leftoverMoves(dumps, plan.Steps, handled)...)
 	}
 
+	plan.Steps = preserveDiscSets(plan, dumps, action, cfg, outDir, claimed)
+
 	sort.SliceStable(plan.Steps, func(i, j int) bool {
 		if plan.Steps[i].Dest != plan.Steps[j].Dest {
 			return plan.Steps[i].Dest < plan.Steps[j].Dest
@@ -421,6 +423,18 @@ func canPlaceWholeArchive(members []dump, system string) bool {
 	if len(members) == 0 {
 		return false
 	}
+	if discContainer(members[0].result.Path) {
+		matched := false
+		for _, member := range members {
+			if member.result.Status == match.StatusMatched {
+				matched = true
+			}
+			if member.system != "" && system != "" && member.system != system {
+				return false
+			}
+		}
+		return matched
+	}
 	for _, member := range members {
 		if member.result.Status != match.StatusMatched {
 			return false
@@ -433,6 +447,9 @@ func canPlaceWholeArchive(members []dump, system string) bool {
 }
 
 func planWholeArchive(cfg config.File, action, outDir string, winner dump, members []dump, claimed map[string]string) ([]Step, error) {
+	if discContainer(winner.result.Path) {
+		return planDiscContainer(cfg, action, outDir, winner, claimed)
+	}
 	format, err := cfg.ArchiveFormat(winner.system)
 	if err != nil {
 		return nil, err
@@ -901,6 +918,22 @@ func applyStep(step Step) error {
 		format := step.Format
 		if format == "" || format == "none" {
 			format = strings.TrimPrefix(filepath.Ext(step.Dest), ".")
+		}
+		if len(step.Members) > 1 && step.Member == "" {
+			var members []archiveMember
+			dir := filepath.Dir(step.Source)
+			for _, name := range step.Members {
+				src := name
+				if !filepath.IsAbs(name) {
+					src = filepath.Join(dir, name)
+				}
+				payload, err := os.ReadFile(src)
+				if err != nil {
+					return err
+				}
+				members = append(members, archiveMember{Name: filepath.Base(name), Data: payload})
+			}
+			return writeArchive(step.Dest, format, members)
 		}
 		return writeArchive(step.Dest, format, []archiveMember{{Name: romName, Data: data}})
 	default:

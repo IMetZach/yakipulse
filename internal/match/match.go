@@ -3,8 +3,9 @@
 
 // Package match compares hashed ROM dumps against ingested DATs, applies
 // 1G1R region preferences, and expands MAME/FBNeo set dependencies.
-// Headers are never stripped or rewritten; match results keep the original
-// digest, headerless payload digest, and header audit metadata.
+// Disc images are hashed from decoded tracks (.bin/.cue, .iso, .chd, .rvz,
+// .cso, .pbp). Headers are never stripped or rewritten; match results keep
+// the original digest, headerless payload digest, and header audit metadata.
 package match
 
 import (
