@@ -62,8 +62,13 @@ var datHints = []datHint{
 	{"colecovision", "colecovision"},
 	{"intellivision", "intellivision"},
 	{"vectrex", "vectrex"},
+	{"playstation 2", "ps2"},
+	{"playstation portable", "psp"},
 	{"playstation", "psx"},
+	{"dreamcast", "dreamcast"},
+	{"saturn", "saturn"},
 	{"gamecube", "gamecube"},
+	{"nintendo wii", "wii"},
 	{"nintendo 3ds", "3ds"},
 	{"mame", "mame"},
 	{"famicom", "nes"},
@@ -80,7 +85,8 @@ var extSystems = map[string]string{
 	".sgx": "supergrafx", ".a26": "atari2600", ".a78": "atari7800",
 	".lnx": "lynx", ".lyx": "lynx", ".ws": "wonderswan", ".wsc": "wonderswancolor",
 	".ngp": "ngp", ".ngc": "ngpc", ".col": "colecovision", ".int": "intellivision",
-	".vec": "vectrex",
+	".vec": "vectrex", ".rvz": "gamecube", ".cso": "psp", ".pbp": "psx",
+	".gdi": "dreamcast",
 }
 
 func resolveSystem(df *dat.Datafile, audit *header.Report, dumpName, sourcePath string, cfgFolders map[string]string, standard string) string {

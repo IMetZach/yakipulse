@@ -156,7 +156,7 @@ func TestCatalogIDsUniqueAndSafe(t *testing.T) {
 
 func TestUnknownSystem(t *testing.T) {
 	t.Parallel()
-	if _, err := Folder(Batocera, "dreamcast"); err == nil {
+	if _, err := Folder(Batocera, "3do"); err == nil {
 		t.Fatal("expected unknown system error")
 	}
 }

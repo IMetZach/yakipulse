@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 // Package hash walks ROM source trees, hashes regular files, and reads
-// .zip and .7z members. Headered cartridge dumps also get a headerless
-// payload hash so dirty or missing headers can still match No-Intro DATs.
-// Files and headers are never modified, stripped, or rewritten.
+// .zip and .7z members. Compressed disc images (.chd, .rvz, .cso, .pbp)
+// are decoded to raw tracks before hashing. Headered cartridge dumps also
+// get a headerless payload hash so dirty or missing headers can still
+// match No-Intro DATs. Files and headers are never modified, stripped, or
+// rewritten.
 package hash
 
 import (
@@ -87,6 +89,11 @@ func HashBytes(data []byte, name string) Item {
 		panic(err)
 	}
 	return item
+}
+
+// HashReader hashes a decoded stream. name is used only for header detection.
+func HashReader(r io.Reader, name string, sizeHint int64) (Item, error) {
+	return hashReader(r, name, sizeHint)
 }
 
 // HashFile hashes one regular file. Archives are not opened; use HashPath.

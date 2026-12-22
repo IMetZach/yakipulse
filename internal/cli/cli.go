@@ -1208,17 +1208,19 @@ Usage:
   yakipulse replay [--dry-run] <name>  run a saved Replay headlessly
   yakipulse dat list            list DATs in the configured directory
   yakipulse dat inspect <name>  summarize one ingested DAT
-  yakipulse hash inspect <path> hash a file, archive, or directory
+  yakipulse hash inspect <path> hash a file, archive, disc image, or directory
   yakipulse audit inspect <path> audit cartridge headers without rewriting them
   yakipulse audit plan <path>   plan header repairs without writing
   yakipulse audit repair [--apply] <path>  write backups and new files after --apply
-  yakipulse match inspect <path> match dumps against DATs and apply 1G1R
+  yakipulse match inspect <path> match dumps and disc images against DATs and apply 1G1R
   yakipulse sort [--dry-run] <path> copy or move matched dumps into the output directory
   yakipulse help | --help       show this help
 
-Phase 08 opens a Daifuku TUI with Tokyo Night themes, Ctrl+P, Ctrl+K,
-and a file-browser overlay. Header repair is explicit: backups and new
-files only, never an in-place rewrite. Stdio MCP stays off unless
+Phase 09 matches Redump disc images (.bin/.cue, .iso, .chd, .rvz, .cso,
+.pbp). Compressed containers are decoded to raw tracks before hashing.
+Cue sheets tolerate CRLF, whitespace, and filename case. Dreamcast
+GD-ROM CHDs keep GDI track layout. Multi-file bin/cue sets stay intact
+when sorted. Header repair stays explicit. Stdio MCP stays off unless
 mcp.enabled is true and the process is started with --headless.
 --config / -c selects config.toml. --mouse opts into Daifuku mouse tracking.
 
@@ -1249,7 +1251,7 @@ func datUsage() string {
 
 func hashUsage() string {
 	return `Usage:
-  yakipulse hash inspect <path>   hash a file, zip/7z archive, or directory
+  yakipulse hash inspect <path>   hash a file, zip/7z archive, disc image, or directory
 `
 }
 
@@ -1264,7 +1266,7 @@ func auditUsage() string {
 func matchUsage() string {
 	return `Usage:
   yakipulse match inspect [--dir DIR] [--mode MODE] [--regions LIST] [--1g1r|--no-1g1r] <path>
-      match a file, zip/7z archive, or directory against ingested DATs
+      match a file, zip/7z archive, disc image, or directory against ingested DATs
 `
 }
 

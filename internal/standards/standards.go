@@ -73,7 +73,12 @@ var catalog = []System{
 	{ID: "intellivision", Name: "Intellivision", Batocera: "intellivision", ESDE: "intellivision", Onion: "INTELLIVISION"},
 	{ID: "vectrex", Name: "Vectrex", Batocera: "vectrex", ESDE: "vectrex", Onion: "VECTREX"},
 	{ID: "psx", Name: "Sony PlayStation", Batocera: "psx", ESDE: "psx", Onion: "PS"},
+	{ID: "ps2", Name: "Sony PlayStation 2", Batocera: "ps2", ESDE: "ps2"},
+	{ID: "psp", Name: "Sony PlayStation Portable", Batocera: "psp", ESDE: "psp"},
+	{ID: "saturn", Name: "Sega Saturn", Batocera: "saturn", ESDE: "saturn"},
+	{ID: "dreamcast", Name: "Sega Dreamcast", Batocera: "dreamcast", ESDE: "dreamcast"},
 	{ID: "gamecube", Name: "Nintendo GameCube", Batocera: "gamecube", ESDE: "gc"},
+	{ID: "wii", Name: "Nintendo Wii", Batocera: "wii", ESDE: "wii"},
 	{ID: "3ds", Name: "Nintendo 3DS", Batocera: "3ds", ESDE: "n3ds"},
 }
 

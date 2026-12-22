@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 08** opens a Daifuku TUI with Tokyo Night themes (`tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`), Command Palette (`Ctrl+P`), Quick Switcher (`Ctrl+K`), and a LibNuri file-browser overlay for source, DAT, and output directories. Mouse tracking stays off unless `mouse = true` or `--mouse`. Header repair is explicit: `yakipulse audit plan` writes nothing; `yakipulse audit repair --apply` writes a backup and a new file and never clobbers the original. The stdio MCP server stays off unless `mcp.enabled` is true and the process is started with `--headless`. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 09** matches Redump disc images: `.bin`/`.cue`, `.iso`, `.chd`, `.rvz`, `.cso`, and `.pbp`. Compressed containers are decoded to raw tracks before hashing. Cue sheets tolerate CRLF, whitespace, and filename case. Dreamcast GD-ROM CHDs keep GDI track layout. Multi-file bin/cue sets stay intact when sorted. Decoders are documented in [docs/disc.md](docs/disc.md). The TUI, gated stdio MCP, and explicit header repair from Phase 08 stay in place. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,7 +16,7 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 08)
+## CLI (Phase 09)
 
 ```bash
 ./yakipulse
@@ -43,15 +43,15 @@ On a terminal, `yakipulse` with no arguments opens the TUI. `--headless` speaks 
 
 `dat list` and `dat inspect` read `dat_dir` from config when `--dir` is omitted. Format detection uses file content, so a No-Intro `.dat` that is actually Logiqx XML still loads.
 
-`hash inspect` walks a file, archive, or directory and prints CRC32, MD5, SHA-1, and size. For NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, and PC Engine dumps it also prints the headerless payload hash.
+`hash inspect` walks a file, archive, disc image, or directory and prints CRC32, MD5, SHA-1, and size. Compressed disc containers (`.chd`, `.rvz`, `.cso`, `.pbp`) are decoded to raw tracks before hashing. A `.cue` or `.gdi` path hashes the referenced dumps. For NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, and PC Engine dumps it also prints the headerless payload hash.
 
 `audit inspect` walks the same paths and reports header status for NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, PC Engine, and N64 byte order. Dirty bytes, size mismatches, checksum problems, and non-canonical N64 dumps are flagged. Headers are never stripped or rewritten.
 
 `audit plan` shows the before/after header bytes and checksums for dumps that have a safe repair. `audit repair` without `--apply` is the same plan. `--apply` writes `<name>.bak` and `<name>.repaired.<ext>` and leaves the original file unchanged.
 
-`match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
+`match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Disc images match on decoded track or ISO hashes from Redump DATs. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
 
-`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Duplicate and unmatched policies come from config. After a real sort, RetroArch playlists are written to `<output_dir>/playlists/<db_name>.lpl` with cleaned paths, labels, CRC32 values, and `db_name`.
+`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Multi-file bin/cue and GDI sets stay intact, including the sheet. Compressed disc containers are placed as the container file. Duplicate and unmatched policies come from config. After a real sort, RetroArch playlists are written to `<output_dir>/playlists/<db_name>.lpl` with cleaned paths, labels, CRC32 values, and `db_name`.
 
 Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`). A Replay records the same fields as config plus `source`. `yakipulse replay <name>` loads that file and runs the source, DAT, match, sort, and playlist pipeline without the TUI. `--dry-run` plans every action and writes nothing. Completion and error notices go to `MOCHIMUX_NOTIFY_SOCKET` when YakiPulse is running inside MochiMux; outside MochiMux the notice is skipped and the run still succeeds.
 
