@@ -12,13 +12,15 @@ Version, commit, and build date are stamped into the binary with `-ldflags`. `ya
 
 ### Homebrew
 
-Until a NuriNet tap is published, install the formula from a checkout:
+Until a NuriNet tap is published, install the formula from a checkout through a temporary local tap. Homebrew rejects a path such as `./packaging/homebrew/yakipulse.rb` as an invalid tap name.
 
 ```bash
-brew install --HEAD ./packaging/homebrew/yakipulse.rb
+brew tap-new --no-git local/yakipulse
+cp packaging/homebrew/yakipulse.rb "$(brew --repository local/yakipulse)/Formula/yakipulse.rb"
+brew install --build-from-source --HEAD local/yakipulse/yakipulse
 ```
 
-A tagged release attaches `yakipulse-<version>-darwin-arm64.tar.gz`, `yakipulse-<version>-darwin-amd64.tar.gz`, and a generated `yakipulse.rb`.
+A tagged release attaches `yakipulse-<version>-darwin-arm64.tar.gz`, `yakipulse-<version>-darwin-amd64.tar.gz`, and a generated `yakipulse.rb`. Those filenames and the formula `version` use the tag without a leading `v`.
 
 ### RPM (Fedora / openSUSE)
 

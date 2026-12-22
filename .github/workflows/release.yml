@@ -29,15 +29,25 @@ jobs:
       - name: build packages
         run: |
           chmod +x scripts/package.sh
+          # Tag v0.1.1 stamps 0.1.1 into ldflags, .deb, RPM, tarballs, and
+          # yakipulse.rb. Do not use the VERSION file's development string.
+          VERSION="${GITHUB_REF_NAME#v}"
+          export VERSION
           ./scripts/package.sh dry-run
       - name: attach artifacts to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --verify-tag --generate-notes --title "$tag"
           fi
+          test -f "dist/yakipulse-${version}-darwin-arm64.tar.gz"
+          test -f "dist/yakipulse-${version}-darwin-amd64.tar.gz"
+          grep -F "version \"${version}\"" dist/yakipulse.rb
+          grep -F "releases/download/${tag}/yakipulse-${version}-darwin-arm64.tar.gz" dist/yakipulse.rb
+          grep -F "releases/download/${tag}/yakipulse-${version}-darwin-amd64.tar.gz" dist/yakipulse.rb
           # Rename cross-built binaries so the Release assets are unambiguous.
           mkdir -p dist/release
           cp dist/bin/yakipulse-darwin-arm64 dist/release/yakipulse-darwin-arm64

@@ -3,7 +3,10 @@
 
 APP := yakipulse
 MODULE := github.com/IMetZach/yakipulse
-VERSION := $(shell cat VERSION)
+# Command-line or environment VERSION wins (tagged releases pass the git tag
+# without a leading v). Otherwise the VERSION file is the development stamp.
+VERSION ?= $(shell cat VERSION)
+export VERSION
 COMMIT := $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 DATE := $(shell date -u +%Y-%m-%d)
 LDFLAGS := -s -w \

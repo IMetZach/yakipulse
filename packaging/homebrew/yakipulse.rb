@@ -13,7 +13,7 @@ class Yakipulse < Formula
   def install
     ENV["CGO_ENABLED"] = "0"
     ENV["GOTOOLCHAIN"] = "local"
-    version_s = (buildpath/"VERSION").read.strip
+    version_s = (buildpath/"VERSION").read.strip.sub(/\Av/, "")
     commit = Utils.safe_popen_read("git", "rev-parse", "--short=12", "HEAD").strip
     date = Time.now.utc.strftime("%Y-%m-%d")
     ldflags = %W[
