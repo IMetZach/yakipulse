@@ -587,6 +587,75 @@ func TestReplayMissingAndNoSource(t *testing.T) {
 	}
 }
 
+func TestSortDryRunPlansMultiDiscM3U(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	datDir := filepath.Join(root, "dats")
+	romDir := filepath.Join(root, "roms")
+	outDir := filepath.Join(root, "out")
+	if err := os.MkdirAll(datDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(romDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	one := []byte("CLI-DISC-ONE")
+	two := []byte("CLI-DISC-TWO")
+	if err := os.WriteFile(filepath.Join(romDir, "CLI (USA) (Disc 1).iso"), one, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(romDir, "CLI (USA) (Disc 2).iso"), two, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item1 := hash.HashBytes(one, "CLI (USA) (Disc 1).iso")
+	item2 := hash.HashBytes(two, "CLI (USA) (Disc 2).iso")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Sony - PlayStation</name></header>
+	<game name="CLI (USA) (Disc 1)"><description>CLI (USA) (Disc 1)</description>
+		<rom name="CLI (USA) (Disc 1).iso" size="` + fmtIntCLI(item1.Digest.Size) + `" crc="` + item1.Digest.CRC32 + `" sha1="` + item1.Digest.SHA1 + `"/>
+	</game>
+	<game name="CLI (USA) (Disc 2)"><description>CLI (USA) (Disc 2)</description>
+		<rom name="CLI (USA) (Disc 2).iso" size="` + fmtIntCLI(item2.Digest.Size) + `" crc="` + item2.Digest.CRC32 + `" sha1="` + item2.Digest.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(datDir, "psx.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"sort", "--dry-run", "--dir", datDir, "--out", outDir, romDir}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("dry-run exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "m3u-plan") || !strings.Contains(stdout.String(), "Disc 1") {
+		t.Fatalf("dry-run missing m3u plan: %q", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "psx")); !os.IsNotExist(err) {
+		t.Fatal("dry-run wrote sorted discs")
+	}
+
+	cfg := config.Default()
+	cfg.Source = romDir
+	cfg.DATDir = datDir
+	cfg.OutputDir = outDir
+	cfg.FolderStandard = "batocera"
+	if err := config.SaveReplay(config.Replay{Name: "disc-set", File: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"replay", "--dry-run", "disc-set"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("replay dry-run exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "m3u-plan") {
+		t.Fatalf("replay dry-run missing m3u plan: %q", stdout.String())
+	}
+	if _, err := os.Stat(outDir); !os.IsNotExist(err) {
+		t.Fatal("replay dry-run wrote output")
+	}
+}
+
 func TestReplayNotifyDegradesWithoutSocket(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", root)

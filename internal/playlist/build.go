@@ -36,7 +36,7 @@ func FromPlan(plan *romsort.Plan) ([]Result, error) {
 		if step.Dest == "" {
 			continue
 		}
-		if step.Reason != "matched" && step.Reason != "matched archive" {
+		if !placedMatch(step.Reason) {
 			continue
 		}
 		key := step.Source
@@ -49,9 +49,24 @@ func FromPlan(plan *romsort.Plan) ([]Result, error) {
 		}
 	}
 
+	m3us, err := M3UFromPlan(plan)
+	if err != nil {
+		return nil, err
+	}
+	m3uByDest := map[string]M3U{}
+	for _, list := range m3us {
+		for _, dest := range list.MemberDests {
+			m3uByDest[CleanPath(dest)] = list
+		}
+		for _, dest := range list.DiscDests {
+			m3uByDest[CleanPath(dest)] = list
+		}
+	}
+
 	grouped := map[string]*File{}
 	order := []string{}
 	seenItem := map[string]bool{}
+	seenM3U := map[string]bool{}
 
 	for _, res := range plan.Match.Results {
 		if res.Status != match.StatusMatched || res.Selected == nil {
@@ -76,6 +91,17 @@ func FromPlan(plan *romsort.Plan) ([]Result, error) {
 		path := playlistPath(info.dest, info.system, res)
 		label := itemLabel(res, path)
 		crc := itemCRC(res)
+		if list, ok := m3uByDest[CleanPath(info.dest)]; ok {
+			path = CleanPath(list.Path)
+			if title := CleanLabel(list.Title); title != "" {
+				label = title
+			}
+			m3uKey := db + "\x00" + path
+			if seenM3U[m3uKey] {
+				continue
+			}
+			seenM3U[m3uKey] = true
+		}
 		itemKey := db + "\x00" + path + "\x00" + label
 		if seenItem[itemKey] {
 			continue
@@ -127,6 +153,15 @@ func WriteAll(results []Result) error {
 		}
 	}
 	return nil
+}
+
+func placedMatch(reason string) bool {
+	switch reason {
+	case "matched", "matched archive", "matched disc image", "matched disc set":
+		return true
+	default:
+		return false
+	}
 }
 
 func playlistPath(dest, system string, res match.Result) string {

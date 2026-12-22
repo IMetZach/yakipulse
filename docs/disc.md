@@ -48,3 +48,18 @@ Matched compressed containers are copied, moved, or archived as the
 container file. Multi-file `.bin`/`.cue` and GDI sets keep their original
 basenames so the sheet still names the dumps. When the output format is
 zip or 7z, the whole set is written as one archive.
+
+## Multi-disc playlists
+
+Dumps and DAT names tagged `(Disc 1)`, `(Disc 2)`, `(Disc 1 of 2)`,
+`[Disc 2]`, `(Disk 1)`, or `(CD 1)` are grouped by the title that remains
+after the tag is removed. A group with two or more discs writes
+`<Game>.m3u` listing each entry in disc order. Single-file images list
+the image; cue and GDI sets list the sheet. Paths inside the playlist
+are clean relative names.
+
+`m3u_subfolder` chooses the layout. When it is omitted, Batocera and
+ES-DE place the discs and the playlist in `<Game>.m3u/`. OnionOS keeps a
+flat `.m3u` beside the discs. `m3u_subfolder = false` forces the flat
+layout. Dry-run plans the playlist and writes nothing. RetroArch `.lpl`
+entries point at the `.m3u` when a multi-disc playlist is generated.

@@ -29,6 +29,7 @@ type Options struct {
 type Result struct {
 	Plan      *romsort.Plan
 	Playlists []playlist.Result
+	M3Us      []playlist.M3U
 }
 
 // Run matches, sorts, and builds playlists. Unless DryRun is set, sorted
@@ -59,14 +60,21 @@ func Run(opts Options) (*Result, error) {
 		return &Result{Plan: plan}, err
 	}
 
-	lists, err := playlist.FromPlan(plan)
+	m3us, err := playlist.M3UFromPlan(plan)
 	if err != nil {
 		return &Result{Plan: plan}, err
 	}
+	lists, err := playlist.FromPlan(plan)
+	if err != nil {
+		return &Result{Plan: plan, M3Us: m3us}, err
+	}
 	if !opts.DryRun {
+		if err := playlist.WriteM3Us(m3us); err != nil {
+			return &Result{Plan: plan, Playlists: lists, M3Us: m3us}, err
+		}
 		if err := playlist.WriteAll(lists); err != nil {
-			return &Result{Plan: plan, Playlists: lists}, err
+			return &Result{Plan: plan, Playlists: lists, M3Us: m3us}, err
 		}
 	}
-	return &Result{Plan: plan, Playlists: lists}, nil
+	return &Result{Plan: plan, Playlists: lists, M3Us: m3us}, nil
 }

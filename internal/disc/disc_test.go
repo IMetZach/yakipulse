@@ -39,6 +39,9 @@ func TestParseCueToleratesTextDifferences(t *testing.T) {
 	if filepath.Base(got) != "Track One.bin" {
 		t.Fatalf("resolved %s", got)
 	}
+	if _, err := os.Stat(got); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCSODecodesToISO(t *testing.T) {
@@ -231,6 +234,9 @@ func TestParseGDIToleratesCaseAndCRLF(t *testing.T) {
 	}
 	if filepath.Base(got) != "Track01.bin" {
 		t.Fatalf("resolved %s", got)
+	}
+	if _, err := os.Stat(got); err != nil {
+		t.Fatal(err)
 	}
 }
 

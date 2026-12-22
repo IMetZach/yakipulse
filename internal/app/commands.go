@@ -40,7 +40,7 @@ func (m *Model) register() {
 		m.beginRepairConfirm()
 		return nil
 	})
-	add("sort-plan", "Plan sort", "Dry-run the sort, including Redump disc images, into the output directory", "sort", func(context.Context) error {
+	add("sort-plan", "Plan sort", "Dry-run the sort, including multi-disc .m3u playlists, into the output directory", "sort", func(context.Context) error {
 		m.openView(ViewSort)
 		return nil
 	})
@@ -270,6 +270,12 @@ func (m *Model) loadSortPlan() {
 			}
 			lines = append(lines, fmt.Sprintf("%s %s -> %s", step.Kind, step.DisplaySource(), dest))
 		}
+	}
+	for _, list := range result.M3Us {
+		lines = append(lines, fmt.Sprintf("m3u-plan %s  (%d discs)", list.Path, len(list.Entries)))
+	}
+	for _, list := range result.Playlists {
+		lines = append(lines, fmt.Sprintf("playlist-plan %s  (%d items)", list.Path, len(list.File.Items)))
 	}
 	m.sortLines = lines
 	m.status = fmt.Sprintf("sort dry-run  %d steps", len(lines)-1)

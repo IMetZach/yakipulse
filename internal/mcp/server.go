@@ -20,6 +20,7 @@ import (
 
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/dat"
+	"github.com/IMetZach/yakipulse/internal/disc"
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/header"
 	"github.com/IMetZach/yakipulse/internal/match"
@@ -64,8 +65,8 @@ func (b *bridge) register(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{Name: "inspect_dat", Description: "Summarize one DAT by name or path."}, b.inspectDAT)
 	mcp.AddTool(server, &mcp.Tool{Name: "hash_inspect", Description: "Hash a file, archive, disc image, or directory. Compressed discs are decoded to raw tracks. Files are not modified."}, b.hashInspect)
 	mcp.AddTool(server, &mcp.Tool{Name: "audit_inspect", Description: "Audit cartridge headers without rewriting them."}, b.auditInspect)
-	mcp.AddTool(server, &mcp.Tool{Name: "match_inspect", Description: "Match dumps against DATs and apply 1G1R. Disc images (.bin/.cue, .iso, .chd, .rvz, .cso, .pbp) are decoded to raw tracks before hashing."}, b.matchInspect)
-	mcp.AddTool(server, &mcp.Tool{Name: "plan_sort", Description: "Dry-run a sort. Nothing is written."}, b.planSort)
+	mcp.AddTool(server, &mcp.Tool{Name: "match_inspect", Description: "Match dumps against DATs and apply 1G1R. Disc images (.bin/.cue, .iso, .chd, .rvz, .cso, .pbp) are decoded to raw tracks before hashing. Multi-disc games are grouped in disc order."}, b.matchInspect)
+	mcp.AddTool(server, &mcp.Tool{Name: "plan_sort", Description: "Dry-run a sort, including multi-disc .m3u playlists. Nothing is written."}, b.planSort)
 	mcp.AddTool(server, &mcp.Tool{Name: "repair_plan", Description: "Plan header repairs with before/after hashes. Nothing is written."}, b.repairPlan)
 	mcp.AddTool(server, &mcp.Tool{Name: "replay_list", Description: "List saved Replay names."}, b.replayList)
 	mcp.AddTool(server, &mcp.Tool{Name: "replay_dry_run", Description: "Dry-run a saved Replay. Nothing is written."}, b.replayDryRun)
@@ -259,6 +260,12 @@ type matchOut struct {
 	Matched   int            `json:"matched"`
 	Unmatched int            `json:"unmatched"`
 	Results   []matchItemOut `json:"results"`
+	MultiDisc []multiDiscOut `json:"multi_disc"`
+}
+
+type multiDiscOut struct {
+	Title string   `json:"title"`
+	Discs []string `json:"discs"`
 }
 
 func (b *bridge) matchInspect(_ context.Context, _ *mcp.CallToolRequest, in matchIn) (*mcp.CallToolResult, matchOut, error) {
@@ -293,6 +300,10 @@ func (b *bridge) matchInspect(_ context.Context, _ *mcp.CallToolRequest, in matc
 	if out.Results == nil {
 		out.Results = []matchItemOut{}
 	}
+	out.MultiDisc = groupMatchDiscs(result)
+	if out.MultiDisc == nil {
+		out.MultiDisc = []multiDiscOut{}
+	}
 	return textResult(out), out, nil
 }
 
@@ -307,6 +318,13 @@ type planSortOut struct {
 	Matched   int      `json:"matched"`
 	Steps     []string `json:"steps"`
 	Playlists int      `json:"playlists"`
+	M3Us      []m3uOut `json:"m3u"`
+}
+
+type m3uOut struct {
+	Path    string   `json:"path"`
+	Title   string   `json:"title"`
+	Entries []string `json:"entries"`
 }
 
 func (b *bridge) planSort(_ context.Context, _ *mcp.CallToolRequest, in planSortIn) (*mcp.CallToolResult, planSortOut, error) {
@@ -331,17 +349,34 @@ func (b *bridge) planSort(_ context.Context, _ *mcp.CallToolRequest, in planSort
 	if err != nil {
 		return toolErr[planSortOut](err)
 	}
-	out := planSortOut{DryRun: true, Playlists: len(result.Playlists)}
+	out := planSortResult(result)
+	return textResult(out), out, nil
+}
+
+func planSortResult(result *pipeline.Result) planSortOut {
+	out := planSortOut{DryRun: true}
+	if result == nil {
+		out.Steps = []string{}
+		out.M3Us = []m3uOut{}
+		return out
+	}
+	out.Playlists = len(result.Playlists)
 	if result.Plan != nil {
 		out.Matched = result.Plan.Matched
 		for _, step := range result.Plan.Steps {
 			out.Steps = append(out.Steps, step.Kind+" "+step.DisplaySource()+" -> "+step.Dest)
 		}
 	}
+	for _, list := range result.M3Us {
+		out.M3Us = append(out.M3Us, m3uOut{Path: list.Path, Title: list.Title, Entries: append([]string{}, list.Entries...)})
+	}
 	if out.Steps == nil {
 		out.Steps = []string{}
 	}
-	return textResult(out), out, nil
+	if out.M3Us == nil {
+		out.M3Us = []m3uOut{}
+	}
+	return out
 }
 
 type repairPlanItem struct {
@@ -431,16 +466,7 @@ func (b *bridge) replayDryRun(_ context.Context, _ *mcp.CallToolRequest, in repl
 	if err != nil {
 		return toolErr[planSortOut](err)
 	}
-	out := planSortOut{DryRun: true, Playlists: len(result.Playlists)}
-	if result.Plan != nil {
-		out.Matched = result.Plan.Matched
-		for _, step := range result.Plan.Steps {
-			out.Steps = append(out.Steps, step.Kind+" "+step.DisplaySource()+" -> "+step.Dest)
-		}
-	}
-	if out.Steps == nil {
-		out.Steps = []string{}
-	}
+	out := planSortResult(result)
 	return textResult(out), out, nil
 }
 
@@ -465,6 +491,78 @@ func (b *bridge) resolveDATDir(override string) (string, error) {
 		return "", fmt.Errorf("dat directory is not configured")
 	}
 	return dir, nil
+}
+
+func groupMatchDiscs(result *match.Outcome) []multiDiscOut {
+	if result == nil {
+		return []multiDiscOut{}
+	}
+	type discHit struct {
+		number int
+		path   string
+	}
+	groups := map[string][]discHit{}
+	titles := map[string]string{}
+	order := []string{}
+	seen := map[string]bool{}
+	for _, res := range result.Results {
+		if res.Status != match.StatusMatched {
+			continue
+		}
+		name := res.Path
+		if res.Selected != nil && res.Selected.Game != nil && res.Selected.Game.Name != "" {
+			name = res.Selected.Game.Name
+		}
+		marker, ok := disc.ParseMarker(name)
+		if !ok {
+			marker, ok = disc.ParseMarker(res.Path)
+		}
+		if !ok {
+			continue
+		}
+		key := disc.GroupKey(marker.Title)
+		if _, exists := groups[key]; !exists {
+			order = append(order, key)
+			titles[key] = marker.Title
+		}
+		id := key + "\x00" + res.Path
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		groups[key] = append(groups[key], discHit{number: marker.Number, path: res.Path})
+	}
+	var out []multiDiscOut
+	for _, key := range order {
+		hits := groups[key]
+		if len(hits) < 2 {
+			continue
+		}
+		// insertion order is fine; sort by disc number
+		for i := 0; i < len(hits); i++ {
+			for j := i + 1; j < len(hits); j++ {
+				if hits[j].number < hits[i].number || (hits[j].number == hits[i].number && hits[j].path < hits[i].path) {
+					hits[i], hits[j] = hits[j], hits[i]
+				}
+			}
+		}
+		row := multiDiscOut{Title: titles[key]}
+		seenDisc := map[int]bool{}
+		for _, hit := range hits {
+			if seenDisc[hit.number] {
+				continue
+			}
+			seenDisc[hit.number] = true
+			row.Discs = append(row.Discs, hit.path)
+		}
+		if len(row.Discs) >= 2 {
+			out = append(out, row)
+		}
+	}
+	if out == nil {
+		return []multiDiscOut{}
+	}
+	return out
 }
 
 func textResult(out any) *mcp.CallToolResult {
