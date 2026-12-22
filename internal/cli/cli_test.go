@@ -23,17 +23,19 @@ func TestVersionAndHelp(t *testing.T) {
 	if code := MainIO([]string{"--version"}, &stdout, &stderr); code != ExitOK {
 		t.Fatalf("exit %d stderr %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "yakipulse 0.1.0-dev") {
-		t.Fatalf("stdout = %q", stdout.String())
-	}
+	assertVersionReport(t, stdout.String())
 
 	stdout.Reset()
 	if code := MainIO([]string{"version"}, &stdout, &stderr); code != ExitOK {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.Contains(stdout.String(), "0.1.0-dev") {
-		t.Fatalf("stdout = %q", stdout.String())
+	assertVersionReport(t, stdout.String())
+
+	stdout.Reset()
+	if code := MainIO([]string{"-V"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d", code)
 	}
+	assertVersionReport(t, stdout.String())
 
 	stdout.Reset()
 	if code := MainIO([]string{"--help"}, &stdout, &stderr); code != ExitOK {
@@ -62,6 +64,44 @@ func TestVersionAndHelp(t *testing.T) {
 	}
 	if !strings.Contains(stdout.String(), "yakipulse tui") {
 		t.Fatalf("help = %q", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "yakipulse completion") {
+		t.Fatalf("help = %q", stdout.String())
+	}
+}
+
+func assertVersionReport(t *testing.T, out string) {
+	t.Helper()
+	for _, want := range []string{
+		"YakiPulse",
+		"0.1.0-dev",
+		"commit ",
+		"built ",
+		"https://github.com/IMetZach/yakipulse",
+		"NuriNet",
+		"MIT",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("version report missing %q\n%s", want, out)
+		}
+	}
+}
+
+func TestCompletionPrintsShellScripts(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		stdout.Reset()
+		stderr.Reset()
+		if code := MainIO([]string{"completion", shell}, &stdout, &stderr); code != ExitOK {
+			t.Fatalf("%s exit %d stderr %s", shell, code, stderr.String())
+		}
+		if !strings.Contains(stdout.String(), "yakipulse") {
+			t.Fatalf("%s completion = %q", shell, stdout.String())
+		}
+	}
+	stdout.Reset()
+	if code := MainIO([]string{"completion", "powershell"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("unknown shell exit %d", code)
 	}
 }
 

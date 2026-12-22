@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	maxArchiveEntries = 4096
-	maxMemberBytes    = 1 << 30
-	maxUncompressed   = 4 << 30
-	maxRatio          = 200
-	ratioFloor        = 1 << 20
+	maxArchiveEntries       = 4096
+	maxMemberBytes    int64 = 1 << 30
+	maxUncompressed   int64 = 4 << 30
+	maxRatio                = 200
+	ratioFloor              = 1 << 20
 
 	zipFlagEncrypted = 0x1
 	zipMethodAES     = 99

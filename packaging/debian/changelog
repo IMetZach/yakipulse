@@ -1,0 +1,5 @@
+yakipulse (0.1.0~dev-1) unstable; urgency=medium
+
+  * Packaging phase: static CGO_ENABLED=0 binary, man page, completions.
+
+ -- Zach <yakipulse@localhost>  Tue, 22 Dec 2026 00:00:00 +0000

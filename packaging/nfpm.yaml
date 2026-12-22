@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Zach
+# SPDX-License-Identifier: MIT
+#
+# nFPM metadata for .deb and RPM. scripts/package.sh fills VERSION,
+# ARCH, and the staged root. License is MIT. The binary is static
+# (CGO_ENABLED=0) so the packages declare no library dependencies.
+
+name: yakipulse
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${NFPM_VERSION}
+release: 1
+section: utils
+priority: optional
+maintainer: Zach <yakipulse@localhost>
+description: Terminal ROM sorter and auditor
+vendor: NuriNet
+homepage: https://github.com/IMetZach/yakipulse
+license: MIT
+contents:
+  - src: ${NFPM_ROOT}/usr/bin/yakipulse
+    dst: /usr/bin/yakipulse
+    file_info:
+      mode: 0755
+  - src: ${NFPM_ROOT}/usr/share/man/man1/yakipulse.1
+    dst: /usr/share/man/man1/yakipulse.1
+  - src: ${NFPM_ROOT}/usr/share/bash-completion/completions/yakipulse
+    dst: /usr/share/bash-completion/completions/yakipulse
+  - src: ${NFPM_ROOT}/usr/share/zsh/site-functions/_yakipulse
+    dst: /usr/share/zsh/site-functions/_yakipulse
+  - src: ${NFPM_ROOT}/usr/share/fish/vendor_completions.d/yakipulse.fish
+    dst: /usr/share/fish/vendor_completions.d/yakipulse.fish
+  - src: LICENSE
+    dst: /usr/share/licenses/yakipulse/LICENSE
+  - src: README.md
+    dst: /usr/share/doc/yakipulse/README.md

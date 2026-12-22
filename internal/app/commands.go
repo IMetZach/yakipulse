@@ -64,7 +64,7 @@ func (m *Model) register() {
 		m.openView(ViewReplay)
 		return nil
 	})
-	add("about", "About", "Version, source, and license", "view", func(context.Context) error {
+	add("about", "About", "Version, commit, build date, source, suite, and license", "view", func(context.Context) error {
 		m.openView(ViewAbout)
 		return nil
 	})

@@ -9,6 +9,8 @@
 *.dylib
 /yakipulse
 /cmd/yakipulse/yakipulse
+/bin/
+/dist/
 
 # Test binary, built with `go test -c`
 *.test

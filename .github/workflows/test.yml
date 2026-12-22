@@ -73,3 +73,110 @@ jobs:
           export PATH="$(go env GOPATH)/bin:$PATH"
           go-licenses check ./... \
             --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,Apache-2.0,ISC
+      - name: stamped version
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          make build
+          ./bin/yakipulse --version | grep -F "YakiPulse"
+          ./bin/yakipulse --version | grep -F "MIT"
+          ./bin/yakipulse --version | grep -F "$(cat VERSION)"
+          ./bin/yakipulse --version | grep -F "commit "
+          ./bin/yakipulse --version | grep -F "built "
+
+  build:
+    name: build (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: "brew arm64", goos: darwin, goarch: arm64 }
+          - { package: "brew amd64", goos: darwin, goarch: amd64 }
+          - { package: "rpm x86_64, deb amd64", goos: linux, goarch: amd64 }
+          - { package: "deb arm64 (Raspberry Pi)", goos: linux, goarch: arm64 }
+          - { package: "deb armhf (Raspberry Pi)", goos: linux, goarch: arm, goarm: "6" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm }}
+        run: |
+          version="$(cat VERSION)"
+          commit="$(git rev-parse --short=12 HEAD)"
+          date="$(date -u +%Y-%m-%d)"
+          go build -trimpath \
+            -ldflags "-s -w -X github.com/IMetZach/yakipulse/internal/version.stamped=${version} -X github.com/IMetZach/yakipulse/internal/version.commit=${commit} -X github.com/IMetZach/yakipulse/internal/version.date=${date}" \
+            -o "bin/yakipulse-${GOOS}-${GOARCH}${GOARM:+v$GOARM}" ./cmd/yakipulse
+          file bin/yakipulse-*
+
+  package:
+    name: package (${{ matrix.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [deb, rpm, homebrew]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install packaging tools
+        if: matrix.kind != 'homebrew'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: build and verify ${{ matrix.kind }}
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          chmod +x scripts/package.sh
+          ./scripts/package.sh "${{ matrix.kind }}"
+          if [ "${{ matrix.kind }}" = deb ]; then
+            for deb in dist/yakipulse_*.deb; do
+              dpkg-deb -I "$deb"
+              dpkg-deb -c "$deb" | grep -F "./usr/bin/yakipulse"
+            done
+          elif [ "${{ matrix.kind }}" = rpm ]; then
+            rpm -qip dist/yakipulse-*.rpm
+            rpm -qlp dist/yakipulse-*.rpm | grep -F /usr/bin/yakipulse
+          else
+            test -f dist/yakipulse.rb
+            test -f dist/yakipulse-"$(cat VERSION)"-darwin-arm64.tar.gz
+            test -f dist/yakipulse-"$(cat VERSION)"-darwin-amd64.tar.gz
+            grep -F 'license "MIT"' dist/yakipulse.rb
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yakipulse-${{ matrix.kind }}
+          path: dist/*
+          if-no-files-found: error
+
+  homebrew-macos:
+    name: homebrew (macos)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install formula from this checkout
+        env:
+          CGO_ENABLED: "0"
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          brew install --build-from-source --HEAD ./packaging/homebrew/yakipulse.rb
+          yakipulse --version | grep -F "YakiPulse"
+          yakipulse --version | grep -F "MIT"
+          brew test yakipulse

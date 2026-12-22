@@ -71,8 +71,10 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, usage())
 		return ExitOK
 	case "-V", "--version", "version":
-		fmt.Fprintf(stdout, "yakipulse %s\n", version.String())
+		fmt.Fprint(stdout, version.Report())
 		return ExitOK
+	case "completion":
+		return cmdCompletion(rest[1:], stdout, stderr)
 	case "tui":
 		return cmdTUI(opts, stderr)
 	case "standards":
@@ -1209,7 +1211,8 @@ Usage:
   yakipulse                     open the TUI on a terminal, otherwise show this help
   yakipulse tui                 open the Daifuku terminal UI
   yakipulse --headless          serve stdio MCP when mcp.enabled is true
-  yakipulse version | --version print version
+  yakipulse version | --version print version, commit, build date, and license
+  yakipulse completion bash|zsh|fish  print a shell completion script
   yakipulse standards           list built-in folder-standard presets
   yakipulse replay list         list saved Replays
   yakipulse replay [--dry-run] <name>  run a saved Replay headlessly

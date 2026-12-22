@@ -1,0 +1,54 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  GOTOOLCHAIN: local
+  CGO_ENABLED: "0"
+
+jobs:
+  release:
+    name: attach release artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - name: build packages
+        run: |
+          chmod +x scripts/package.sh
+          ./scripts/package.sh dry-run
+      - name: attach artifacts to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --verify-tag --generate-notes --title "$tag"
+          fi
+          # Rename cross-built binaries so the Release assets are unambiguous.
+          mkdir -p dist/release
+          cp dist/bin/yakipulse-darwin-arm64 dist/release/yakipulse-darwin-arm64
+          cp dist/bin/yakipulse-darwin-amd64 dist/release/yakipulse-darwin-amd64
+          cp dist/bin/yakipulse-linux-amd64 dist/release/yakipulse-linux-amd64
+          cp dist/bin/yakipulse-linux-arm64 dist/release/yakipulse-linux-arm64
+          cp dist/bin/yakipulse-linux-armv6 dist/release/yakipulse-linux-armv6
+          gh release upload "$tag" \
+            dist/release/yakipulse-* \
+            dist/yakipulse_*.deb \
+            dist/yakipulse-*.rpm \
+            dist/yakipulse-*-darwin-*.tar.gz \
+            dist/yakipulse.rb \
+            --clobber

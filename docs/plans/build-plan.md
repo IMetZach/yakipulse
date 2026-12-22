@@ -39,4 +39,4 @@ Group multi-disc games into `.m3u` files, with an optional Batocera / ES-DE `.m3
 ## Later
 
 ### Packaging
-Homebrew, RPM, and `.deb` targets. About screen, tagged releases, and packaging CI.
+Homebrew, RPM, and `.deb` targets. About screen, tagged releases, and packaging CI. Implemented: stamped About/`--version`, man page, completions, package configs, PR verification CI, and a `v*` release workflow that attaches artifacts. No tag or Release is created by this phase.

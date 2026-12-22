@@ -1,0 +1,15 @@
+Source: yakipulse
+Section: utils
+Priority: optional
+Maintainer: Zach <yakipulse@localhost>
+Build-Depends: debhelper-compat (= 13), golang-go
+Standards-Version: 4.6.2
+Homepage: https://github.com/IMetZach/yakipulse
+Rules-Requires-Root: no
+
+Package: yakipulse
+Architecture: amd64 arm64 armhf
+Depends: ${misc:Depends}
+Description: Terminal ROM sorter and auditor
+ YakiPulse matches DATs, applies 1G1R and region preferences, and audits
+ ROM headers without silently rewriting them. Part of the NuriNet suite.
