@@ -88,6 +88,7 @@ func TestRoundTripTOML(t *testing.T) {
 	audit := false
 	mcp := true
 	in := File{
+		Source:               "~/roms/in",
 		OutputDir:            "~/sorted",
 		DATDir:               "~/dats",
 		FolderStandard:       "es-de",
@@ -111,7 +112,7 @@ func TestRoundTripTOML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.OutputDir != in.OutputDir || out.DATDir != in.DATDir {
+	if out.Source != in.Source || out.OutputDir != in.OutputDir || out.DATDir != in.DATDir {
 		t.Fatalf("paths: %+v", out)
 	}
 	if out.FolderStandard != "es-de" || out.Folders["nes"] != "famicom" {
@@ -177,6 +178,7 @@ func TestExpandPaths(t *testing.T) {
 	f := Default()
 	f.OutputDir = "~/roms"
 	f.DATDir = "dats"
+	f.Source = "~/roms/nes"
 	out, err := f.ResolvedOutputDir()
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +192,13 @@ func TestExpandPaths(t *testing.T) {
 	}
 	if dat != filepath.Join(home, "dats") {
 		t.Fatalf("dat = %q", dat)
+	}
+	src, err := f.ResolvedSource()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src != filepath.Join(home, "roms", "nes") {
+		t.Fatalf("source = %q", src)
 	}
 }
 
@@ -225,6 +234,7 @@ func TestReplaySaveLoadList(t *testing.T) {
 	replay := Replay{
 		Name: "weekly-nes",
 		File: File{
+			Source:         filepath.Join(root, "roms"),
 			OutputDir:      filepath.Join(root, "out"),
 			DATDir:         filepath.Join(root, "dats"),
 			FolderStandard: "onion",
@@ -248,6 +258,9 @@ func TestReplaySaveLoadList(t *testing.T) {
 	}
 	if loaded.File.Theme != "tokyo-night-light" {
 		t.Fatalf("theme = %q", loaded.File.Theme)
+	}
+	if loaded.File.Source != filepath.Join(root, "roms") {
+		t.Fatalf("source = %q", loaded.File.Source)
 	}
 
 	if err := SaveReplay(Replay{Name: "arcade", File: Default()}); err != nil {

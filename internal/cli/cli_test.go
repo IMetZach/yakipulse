@@ -5,13 +5,16 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/IMetZach/LibNuri/notify"
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/hash"
+	"github.com/IMetZach/yakipulse/internal/playlist"
 )
 
 func TestVersionAndHelp(t *testing.T) {
@@ -51,6 +54,9 @@ func TestVersionAndHelp(t *testing.T) {
 		t.Fatalf("help = %q", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "yakipulse sort") {
+		t.Fatalf("help = %q", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "yakipulse replay [--dry-run]") {
 		t.Fatalf("help = %q", stdout.String())
 	}
 }
@@ -394,6 +400,148 @@ func TestSortRequiresPath(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := MainIO([]string{"sort"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestReplayHeadlessDryRunAndRun(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	t.Setenv(notify.EnvSocket, "")
+
+	datDir := filepath.Join(root, "dats")
+	romDir := filepath.Join(root, "roms")
+	outDir := filepath.Join(root, "out")
+	if err := os.MkdirAll(datDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(romDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("CLI-REPLAY-PAYLOAD")
+	headered := append([]byte{'N', 'E', 'S', 0x1a, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, payload...)
+	romPath := filepath.Join(romDir, "game.nes")
+	if err := os.WriteFile(romPath, headered, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item := hash.HashBytes(payload, "game.nes")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Nintendo - Nintendo Entertainment System</name></header>
+	<game name="CLI Replay (USA)">
+		<description>CLI Replay (USA)</description>
+		<rom name="game.nes" size="` + fmtIntCLI(item.Digest.Size) + `" crc="` + item.Digest.CRC32 + `" sha1="` + item.Digest.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(datDir, "nes.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.Source = romDir
+	cfg.DATDir = datDir
+	cfg.OutputDir = outDir
+	cfg.FolderStandard = "batocera"
+	if err := config.SaveReplay(config.Replay{Name: "weekly-nes", File: cfg}); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"replay", "--dry-run", "weekly-nes"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("dry-run exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "dry-run: no files written") {
+		t.Fatalf("dry-run stdout = %q", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "playlist-plan") {
+		t.Fatalf("dry-run missing playlist plan: %q", stdout.String())
+	}
+	dest := filepath.Join(outDir, "nes", "game.nes")
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("dry-run wrote destination")
+	}
+	playlistPath := filepath.Join(outDir, "playlists", "Nintendo - Nintendo Entertainment System.lpl")
+	if _, err := os.Stat(playlistPath); !os.IsNotExist(err) {
+		t.Fatal("dry-run wrote playlist")
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"replay", "weekly-nes"}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("replay exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, headered) {
+		t.Fatal("replay stripped or rewrote the header")
+	}
+	src, err := os.ReadFile(romPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(src, headered) {
+		t.Fatal("replay modified the source dump")
+	}
+	raw, err := os.ReadFile(playlistPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded playlist.File
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if len(decoded.Items) != 1 {
+		t.Fatalf("playlist items = %+v", decoded.Items)
+	}
+	entry := decoded.Items[0]
+	if entry.Label != "CLI Replay (USA)" {
+		t.Fatalf("label = %q", entry.Label)
+	}
+	if entry.DBName != "Nintendo - Nintendo Entertainment System.lpl" {
+		t.Fatalf("db_name = %q", entry.DBName)
+	}
+	if entry.CRC32 != playlist.FormatCRC(item.Digest.CRC32) {
+		t.Fatalf("crc32 = %q", entry.CRC32)
+	}
+	if entry.Path != playlist.CleanPath(dest) {
+		t.Fatalf("path = %q", entry.Path)
+	}
+}
+
+func TestReplayMissingAndNoSource(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	t.Setenv(notify.EnvSocket, "")
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"replay", "missing"}, &stdout, &stderr); code != ExitError {
+		t.Fatalf("missing exit %d", code)
+	}
+
+	if err := config.SaveReplay(config.Replay{Name: "no-source", File: config.Default()}); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if code := MainIO([]string{"replay", "no-source"}, &stdout, &stderr); code != ExitError {
+		t.Fatalf("no-source exit %d stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "source is not configured") {
+		t.Fatalf("stderr = %q", stderr.String())
+	}
+}
+
+func TestReplayNotifyDegradesWithoutSocket(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	t.Setenv(notify.EnvSocket, filepath.Join(root, "missing.sock"))
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"replay", "missing"}, &stdout, &stderr); code != ExitError {
+		t.Fatalf("exit %d stderr %s", code, stderr.String())
 	}
 }
 

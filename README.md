@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 06** copies or moves matched dumps into the output directory using the selected folder standard and overrides. Source priority, uniform archive format, duplicate policy, multi-duplicate numbering, and unmatched `leave` / `move` are honored. `--dry-run` plans every action before any write. Headers are never stripped or rewritten. Playlists and the TUI land in later phases. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 07** writes RetroArch `.lpl` playlists for sorted games, runs a saved Replay headlessly (`yakipulse replay <name>`, `--dry-run`), and sends completion or error notices through LibNuri/notify to `MOCHIMUX_NOTIFY_SOCKET`. A missing or unavailable socket never fails a run. Headers are never stripped or rewritten. The TUI lands in a later phase. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,12 +16,14 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 06)
+## CLI (Phase 07)
 
 ```bash
 ./yakipulse --version
 ./yakipulse standards
 ./yakipulse replay list
+./yakipulse replay weekly-nes
+./yakipulse replay weekly-nes --dry-run
 ./yakipulse dat list --dir ~/dats
 ./yakipulse dat inspect --dir ~/dats "Nintendo - Nintendo Entertainment System"
 ./yakipulse hash inspect ~/roms/nes
@@ -40,9 +42,9 @@ The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHA
 
 `match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
 
-`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Duplicate and unmatched policies come from config.
+`sort` copies matched dumps into `output_dir` (or `--out`) using `folder_standard` and `[folders]` overrides. `--dry-run` prints the plan and writes nothing. `--move` removes sources after a successful place. Uniform archive format (`none`, `raw`, `zip`, `7z`) and `[archives]` overrides convert dumps without rewriting their bytes. Duplicate and unmatched policies come from config. After a real sort, RetroArch playlists are written to `<output_dir>/playlists/<db_name>.lpl` with cleaned paths, labels, CRC32 values, and `db_name`.
 
-Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`).
+Saved Replays live under `~/.config/yakipulse/replays/<name>.toml` (or `$XDG_CONFIG_HOME/yakipulse/replays/`). A Replay records the same fields as config plus `source`. `yakipulse replay <name>` loads that file and runs the source, DAT, match, sort, and playlist pipeline without the TUI. `--dry-run` plans every action and writes nothing. Completion and error notices go to `MOCHIMUX_NOTIFY_SOCKET` when YakiPulse is running inside MochiMux; outside MochiMux the notice is skipped and the run still succeeds.
 
 ## Folder standards
 
@@ -59,6 +61,7 @@ Per-system folder overrides in config replace the preset name for that canonical
 Default path: `~/.config/yakipulse/config.toml`.
 
 ```toml
+source = "~/roms/in"
 output_dir = "~/roms"
 dat_dir = "~/dats"
 folder_standard = "batocera"   # batocera | es-de | onion
