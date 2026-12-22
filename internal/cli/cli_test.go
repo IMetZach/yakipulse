@@ -50,6 +50,9 @@ func TestVersionAndHelp(t *testing.T) {
 	if !strings.Contains(stdout.String(), "yakipulse match inspect") {
 		t.Fatalf("help = %q", stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "yakipulse sort") {
+		t.Fatalf("help = %q", stdout.String())
+	}
 }
 
 func TestStandardsListsPresets(t *testing.T) {
@@ -96,7 +99,7 @@ func TestReplayList(t *testing.T) {
 
 func TestUnknownCommand(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	if code := MainIO([]string{"sort"}, &stdout, &stderr); code != ExitUsage {
+	if code := MainIO([]string{"playlist"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
 	if !strings.Contains(stderr.String(), "unknown command") {
@@ -319,6 +322,77 @@ func TestMatchInspect(t *testing.T) {
 func TestMatchRequiresPath(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := MainIO([]string{"match", "inspect"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestSortDryRunAndCopy(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	datDir := filepath.Join(root, "dats")
+	romDir := filepath.Join(root, "roms")
+	outDir := filepath.Join(root, "out")
+	if err := os.MkdirAll(datDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(romDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("CLI-SORT-PAYLOAD")
+	headered := append([]byte{'N', 'E', 'S', 0x1a, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, payload...)
+	romPath := filepath.Join(romDir, "game.nes")
+	if err := os.WriteFile(romPath, headered, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item := hash.HashBytes(payload, "game.nes")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Nintendo - Nintendo Entertainment System</name></header>
+	<game name="CLI Sort (USA)">
+		<description>CLI Sort (USA)</description>
+		<rom name="game.nes" size="` + fmtIntCLI(item.Digest.Size) + `" crc="` + item.Digest.CRC32 + `" sha1="` + item.Digest.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(datDir, "nes.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"sort", "--dry-run", "--dir", datDir, "--out", outDir, romDir}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("dry-run exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "dry-run: no files written") {
+		t.Fatalf("dry-run stdout = %q", stdout.String())
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "nes", "game.nes")); !os.IsNotExist(err) {
+		t.Fatal("dry-run wrote destination")
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := MainIO([]string{"sort", "--dir", datDir, "--out", outDir, romDir}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("sort exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	got, err := os.ReadFile(filepath.Join(outDir, "nes", "game.nes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, headered) {
+		t.Fatal("sort stripped or rewrote the header")
+	}
+	src, err := os.ReadFile(romPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(src, headered) {
+		t.Fatal("copy sort modified the source dump")
+	}
+}
+
+func TestSortRequiresPath(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"sort"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
 }

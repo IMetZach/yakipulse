@@ -32,6 +32,7 @@ const (
 	DefaultDuplicatePolicy      = "leave"
 	DefaultMultiDuplicatePolicy = "numbered"
 	DefaultUnmatchedPolicy      = "leave"
+	DefaultAction               = "copy"
 	DefaultTheme                = "tokyo-night"
 	DefaultSetMode              = "split"
 
@@ -64,6 +65,7 @@ type File struct {
 	DuplicatePolicy      string            `toml:"duplicate_policy,omitempty"`
 	MultiDuplicatePolicy string            `toml:"multi_duplicate_policy,omitempty"`
 	UnmatchedPolicy      string            `toml:"unmatched_policy,omitempty"`
+	Action               string            `toml:"action,omitempty"`
 	OneGameOneROM        *bool             `toml:"one_game_one_rom,omitempty"`
 	RegionPriority       []string          `toml:"region_priority,omitempty"`
 	SetMode              string            `toml:"set_mode,omitempty"`
@@ -183,6 +185,9 @@ func (f File) Validate() error {
 	if err := oneOf("unmatched_policy", f.UnmatchedPolicy, "leave", "move"); err != nil {
 		return err
 	}
+	if err := oneOf("action", f.Action, "copy", "move"); err != nil {
+		return err
+	}
 	if err := oneOf("set_mode", f.SetMode, "fullnonmerged", "nonmerged", "split", "merged"); err != nil {
 		return err
 	}
@@ -299,6 +304,9 @@ func (f *File) applyDefaults() {
 	if f.UnmatchedPolicy == "" {
 		f.UnmatchedPolicy = DefaultUnmatchedPolicy
 	}
+	if f.Action == "" {
+		f.Action = DefaultAction
+	}
 	if f.Theme == "" {
 		f.Theme = DefaultTheme
 	}
@@ -349,7 +357,7 @@ func rejectUnknown(md toml.MetaData, path string) error {
 		"output_dir": true, "dat_dir": true, "folder_standard": true,
 		"folders": true, "source_priority": true, "uniform_archive": true,
 		"archives": true, "duplicate_policy": true, "multi_duplicate_policy": true,
-		"unmatched_policy": true, "one_game_one_rom": true, "region_priority": true,
+		"unmatched_policy": true, "action": true, "one_game_one_rom": true, "region_priority": true,
 		"set_mode": true, "theme": true, "headers": true, "mcp": true,
 	}
 	knownHeaders := map[string]bool{"audit": true, "auto_strip": true}

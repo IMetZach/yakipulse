@@ -51,6 +51,9 @@ func TestParseAppliesDefaults(t *testing.T) {
 	if f.DuplicatePolicy != "leave" || f.UnmatchedPolicy != "leave" {
 		t.Fatalf("policy defaults not applied: %+v", f)
 	}
+	if f.Action != "copy" {
+		t.Fatalf("action default = %q", f.Action)
+	}
 }
 
 func TestParseRejectsUnknownAndBadEnums(t *testing.T) {
@@ -60,6 +63,9 @@ func TestParseRejectsUnknownAndBadEnums(t *testing.T) {
 	}
 	if _, err := Parse([]byte("duplicate_policy = \"yeet\"\n"), "bad.toml"); err == nil {
 		t.Fatal("expected invalid duplicate_policy")
+	}
+	if _, err := Parse([]byte("action = \"link\"\n"), "bad.toml"); err == nil {
+		t.Fatal("expected invalid action")
 	}
 	if _, err := Parse([]byte("theme = \"monokai-neon\"\n"), "bad.toml"); err == nil {
 		t.Fatal("expected invalid theme")
@@ -92,6 +98,7 @@ func TestRoundTripTOML(t *testing.T) {
 		DuplicatePolicy:      "move",
 		MultiDuplicatePolicy: "delete_extras",
 		UnmatchedPolicy:      "move",
+		Action:               "move",
 		Theme:                "tokyo-night-storm",
 		Headers:              Headers{Audit: &audit},
 		MCP:                  MCP{Enabled: &mcp},
@@ -118,6 +125,9 @@ func TestRoundTripTOML(t *testing.T) {
 	}
 	if out.MultiDuplicatePolicy != "delete_extras" || out.UnmatchedPolicy != "move" {
 		t.Fatalf("multi/unmatched: %+v", out)
+	}
+	if out.Action != "move" {
+		t.Fatalf("action = %q", out.Action)
 	}
 	if out.Theme != "tokyo-night-storm" || out.AuditHeaders() || !out.MCPEnabled() {
 		t.Fatalf("theme/headers/mcp: %+v", out)
