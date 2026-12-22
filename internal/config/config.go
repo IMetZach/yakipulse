@@ -55,6 +55,7 @@ type MCP struct {
 
 // File is a strongly typed YakiPulse configuration or Replay body.
 type File struct {
+	Source               string            `toml:"source,omitempty"`
 	OutputDir            string            `toml:"output_dir,omitempty"`
 	DATDir               string            `toml:"dat_dir,omitempty"`
 	FolderStandard       string            `toml:"folder_standard,omitempty"`
@@ -222,6 +223,9 @@ func (f File) Validate() error {
 	if _, err := expandOptional(f.DATDir); err != nil {
 		return fmt.Errorf("dat_dir: %w", err)
 	}
+	if _, err := expandOptional(f.Source); err != nil {
+		return fmt.Errorf("source: %w", err)
+	}
 	return nil
 }
 
@@ -233,6 +237,11 @@ func (f File) ResolvedOutputDir() (string, error) {
 // ResolvedDATDir expands dat_dir. An empty value stays empty.
 func (f File) ResolvedDATDir() (string, error) {
 	return expandOptional(f.DATDir)
+}
+
+// ResolvedSource expands source. An empty value stays empty.
+func (f File) ResolvedSource() (string, error) {
+	return expandOptional(f.Source)
 }
 
 // AuditHeaders reports whether header auditing is enabled. Default is true.
@@ -354,7 +363,7 @@ func pathLabel(path string) string {
 
 func rejectUnknown(md toml.MetaData, path string) error {
 	knownTop := map[string]bool{
-		"output_dir": true, "dat_dir": true, "folder_standard": true,
+		"source": true, "output_dir": true, "dat_dir": true, "folder_standard": true,
 		"folders": true, "source_priority": true, "uniform_archive": true,
 		"archives": true, "duplicate_policy": true, "multi_duplicate_policy": true,
 		"unmatched_policy": true, "action": true, "one_game_one_rom": true, "region_priority": true,

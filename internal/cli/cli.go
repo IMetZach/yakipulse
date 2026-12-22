@@ -16,6 +16,9 @@ import (
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/header"
 	"github.com/IMetZach/yakipulse/internal/match"
+	"github.com/IMetZach/yakipulse/internal/notice"
+	"github.com/IMetZach/yakipulse/internal/pipeline"
+	"github.com/IMetZach/yakipulse/internal/playlist"
 	romsort "github.com/IMetZach/yakipulse/internal/sort"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
@@ -104,8 +107,7 @@ func cmdReplay(args []string, stdout, stderr io.Writer) int {
 		}
 		return ExitOK
 	}
-	switch args[0] {
-	case "list":
+	if args[0] == "list" {
 		if len(args) > 1 {
 			fmt.Fprintf(stderr, "yakipulse replay list: unexpected argument %q\n", args[1])
 			return ExitUsage
@@ -119,11 +121,94 @@ func cmdReplay(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, name)
 		}
 		return ExitOK
-	default:
-		fmt.Fprintf(stderr, "yakipulse replay: unknown subcommand %q\n", args[0])
+	}
+
+	opts, rest, err := takeReplayFlags(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse replay: %v\n", err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprint(stderr, "yakipulse replay: need a Replay name\n")
 		fmt.Fprint(stderr, replayUsage())
 		return ExitUsage
 	}
+	return runReplay(rest[0], opts.dryRun, stdout, stderr)
+}
+
+type replayFlags struct {
+	dryRun bool
+}
+
+func takeReplayFlags(args []string) (replayFlags, []string, error) {
+	var flags replayFlags
+	var rest []string
+	for _, arg := range args {
+		switch arg {
+		case "--dry-run":
+			flags.dryRun = true
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return flags, nil, fmt.Errorf("unknown flag %q", arg)
+			}
+			rest = append(rest, arg)
+		}
+	}
+	return flags, rest, nil
+}
+
+func runReplay(name string, dryRun bool, stdout, stderr io.Writer) int {
+	replay, err := config.LoadReplay(name)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail("Replay " + name + " failed: " + err.Error())
+		return ExitError
+	}
+	cfg := replay.File
+	source, err := cfg.ResolvedSource()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail("Replay " + name + " failed: " + err.Error())
+		return ExitError
+	}
+	if source == "" {
+		err := fmt.Errorf("replay %s: source is not configured", name)
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail(err.Error())
+		return ExitError
+	}
+	datDir, err := cfg.ResolvedDATDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail("Replay " + name + " failed: " + err.Error())
+		return ExitError
+	}
+	if datDir == "" {
+		err := fmt.Errorf("replay %s: dat directory is not configured; set dat_dir", name)
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail(err.Error())
+		return ExitError
+	}
+	outDir, err := cfg.ResolvedOutputDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail("Replay " + name + " failed: " + err.Error())
+		return ExitError
+	}
+	if outDir == "" {
+		err := fmt.Errorf("replay %s: output directory is not configured; set output_dir", name)
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail(err.Error())
+		return ExitError
+	}
+	return runPipeline("Replay "+name, pipeline.Options{
+		Config:    cfg,
+		Source:    source,
+		DATDir:    datDir,
+		OutputDir: outDir,
+		Action:    cfg.Action,
+		DryRun:    dryRun,
+	}, stdout, stderr)
 }
 
 func cmdDAT(args []string, stdout, stderr io.Writer) int {
@@ -696,33 +781,56 @@ func cmdSort(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 		return ExitError
 	}
-	plan, err := romsort.Run(romsort.Options{
+	return runPipeline("Sort", pipeline.Options{
 		Config:    cfg,
 		Source:    rest[0],
 		DATDir:    datDir,
 		OutputDir: outDir,
 		Action:    opts.action,
 		DryRun:    opts.dryRun,
-	})
+	}, stdout, stderr)
+}
+
+func runPipeline(label string, opts pipeline.Options, stdout, stderr io.Writer) int {
+	result, err := pipeline.Run(opts)
 	if err != nil {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		notice.Fail(label + " failed: " + err.Error())
 		return ExitError
 	}
+	plan := result.Plan
 	if plan.DryRun {
 		fmt.Fprintln(stdout, "dry-run: no files written")
 	}
 	for _, step := range plan.Steps {
 		printSortStep(stdout, step)
 	}
-	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched  %d duplicates  %d steps\n",
-		len(plan.Match.Results), plan.Matched, plan.Filtered, plan.Unmatched, plan.Duplicates, len(plan.Steps))
+	for _, list := range result.Playlists {
+		action := "playlist"
+		if plan.DryRun {
+			action = "playlist-plan"
+		}
+		fmt.Fprintf(stdout, "%s %s  (%d items)\n", action, list.Path, len(list.File.Items))
+	}
+	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched  %d duplicates  %d steps  %d playlists\n",
+		len(plan.Match.Results), plan.Matched, plan.Filtered, plan.Unmatched, plan.Duplicates, len(plan.Steps), len(result.Playlists))
 	if len(plan.Errors) == 0 {
+		notice.Complete(pipelineSummary(label, plan, result.Playlists))
 		return ExitOK
 	}
 	for _, err := range plan.Errors {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 	}
+	notice.Fail(label + " finished with errors")
 	return ExitError
+}
+
+func pipelineSummary(label string, plan *romsort.Plan, lists []playlist.Result) string {
+	mode := "finished"
+	if plan.DryRun {
+		mode = "dry-run finished"
+	}
+	return fmt.Sprintf("%s %s: %d matched, %d playlists", label, mode, plan.Matched, len(lists))
 }
 
 type sortFlags struct {
@@ -818,6 +926,7 @@ Usage:
   yakipulse version | --version print version
   yakipulse standards           list built-in folder-standard presets
   yakipulse replay list         list saved Replays
+  yakipulse replay [--dry-run] <name>  run a saved Replay headlessly
   yakipulse dat list            list DATs in the configured directory
   yakipulse dat inspect <name>  summarize one ingested DAT
   yakipulse hash inspect <path> hash a file, archive, or directory
@@ -826,9 +935,10 @@ Usage:
   yakipulse sort [--dry-run] <path> copy or move matched dumps into the output directory
   yakipulse help | --help       show this help
 
-Phase 06 sorts matched dumps into the output directory using the selected
-folder standard. Dry-run plans every action before any write. Headers are
-never stripped or rewritten. Playlists and the Daifuku TUI land later.
+Phase 07 writes RetroArch .lpl playlists, runs saved Replays headlessly,
+and sends completion notices to MochiMux when MOCHIMUX_NOTIFY_SOCKET is
+set. Dry-run plans every action before any write. Headers are never
+stripped or rewritten. The Daifuku TUI lands later.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -843,9 +953,8 @@ func standardsUsage() string {
 
 func replayUsage() string {
 	return `Usage:
-  yakipulse replay list    list saved Replays under the config directory
-
-Headless replay runs (yakipulse replay <name>) arrive in a later phase.
+  yakipulse replay list              list saved Replays under the config directory
+  yakipulse replay [--dry-run] NAME  run a saved Replay without the TUI
 `
 }
 
