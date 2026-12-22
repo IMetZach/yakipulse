@@ -27,6 +27,8 @@ func (m *Model) Draw() {
 	m.drawFooter()
 	if m.confirm {
 		m.drawConfirm()
+	} else {
+		m.unmountConfirm()
 	}
 	if m.palette != nil {
 		m.palette.Draw()
@@ -183,27 +185,6 @@ func (m *Model) drawSelectable(rows []string) {
 		}
 		m.scr.SetString(1, 2+i, clip(rows[offset+i], m.width-2), st)
 	}
-}
-
-func (m *Model) drawConfirm() {
-	w, h := 64, 5
-	if w > m.width-2 {
-		w = m.width - 2
-	}
-	if w < 8 {
-		w = m.width
-	}
-	x := (m.width - w) / 2
-	y := (m.height - h) / 2
-	plane := m.scr.NewPlane(x, y, w, h)
-	if plane == nil {
-		m.scr.SetString(1, m.height/2, clip(m.confirmMsg, m.width-2), m.styles.Accent)
-		return
-	}
-	plane.SetZ(20)
-	plane.Fill(m.styles.Palette)
-	plane.SetString(1, 1, clip(m.confirmMsg, w-2), m.styles.Bright)
-	plane.SetString(1, 3, "y confirm   n cancel", m.styles.Muted)
 }
 
 // RootText reads a row from the root plane. Tests use it after Draw.

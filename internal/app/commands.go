@@ -216,8 +216,10 @@ func (m *Model) beginRepairConfirm() {
 		return
 	}
 	m.confirm = true
-	m.confirmMsg = fmt.Sprintf("Write backups and new repaired files for %d dumps? Originals stay in place. y/n", n)
+	m.confirmYes = true
+	m.confirmMsg = fmt.Sprintf("Write backups and new repaired files for %d dumps? Originals stay in place.", n)
 	m.status = m.confirmMsg
+	m.mountConfirm()
 }
 
 func (m *Model) applyRepair() {

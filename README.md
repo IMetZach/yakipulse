@@ -69,7 +69,9 @@ On a terminal, `yakipulse` with no arguments opens the Daifuku UI. Tokyo Night i
 | `Ctrl+P` | Command palette (About, audit, sort plan, Replays, theme, quit) |
 | `Ctrl+K` | Quick switcher |
 | Enter on Source / DAT / Output | LibNuri file browser |
-| `--mouse` or `mouse = true` | Opt-in Daifuku mouse tracking |
+| Enter on Repair | Header-repair confirmation (`Yes` / `No`) |
+| `y` / `n`, Tab or arrows, Enter, Esc | Confirm, move focus, activate, or cancel repair |
+| `--mouse` or `mouse = true` | Opt-in Daifuku mouse tracking; click Yes or No |
 | `q` | Quit |
 
 About is on both `Ctrl+P` and `Ctrl+K`. It shows version, commit, build date, `https://github.com/IMetZach/yakipulse`, NuriNet, and MIT.
