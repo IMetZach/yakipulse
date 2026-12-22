@@ -56,8 +56,7 @@ func TestFailWritesMockSocket(t *testing.T) {
 
 func serveOnce(t *testing.T) (string, <-chan []byte) {
 	t.Helper()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "notify.sock")
+	path := shortSocketPath(t)
 	ln, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)
@@ -76,6 +75,18 @@ func serveOnce(t *testing.T) (string, <-chan []byte) {
 		got <- payload
 	}()
 	return path, got
+}
+
+// shortSocketPath keeps the Unix socket under macOS's ~104-byte sun_path
+// limit. t.TempDir includes the test name, which can exceed that limit.
+func shortSocketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "yp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "n")
 }
 
 func waitPayload(t *testing.T, got <-chan []byte) []byte {
