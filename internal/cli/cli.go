@@ -15,6 +15,7 @@ import (
 	"github.com/IMetZach/yakipulse/internal/dat"
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/header"
+	"github.com/IMetZach/yakipulse/internal/match"
 	"github.com/IMetZach/yakipulse/internal/standards"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
@@ -54,6 +55,8 @@ func MainIO(args []string, stdout, stderr io.Writer) int {
 		return cmdHash(args[1:], stdout, stderr)
 	case "audit":
 		return cmdAudit(args[1:], stdout, stderr)
+	case "match":
+		return cmdMatch(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
 		fmt.Fprint(stderr, usage())
@@ -440,6 +443,210 @@ func printAuditReport(stdout io.Writer, rep header.Report) {
 	}
 }
 
+func cmdMatch(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, matchUsage())
+		if len(args) == 0 {
+			return ExitUsage
+		}
+		return ExitOK
+	}
+	if args[0] != "inspect" {
+		fmt.Fprintf(stderr, "yakipulse match: unknown subcommand %q\n", args[0])
+		fmt.Fprint(stderr, matchUsage())
+		return ExitUsage
+	}
+	opts, rest, err := takeMatchFlags(args[1:])
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse match inspect: %v\n", err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprint(stderr, "yakipulse match inspect: need a file, archive, or directory path\n")
+		fmt.Fprint(stderr, matchUsage())
+		return ExitUsage
+	}
+	cfg, err := config.LoadOrDefault("")
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	matchOpts := match.DefaultOptions()
+	matchOpts.OneG1R = cfg.UseOneG1R()
+	matchOpts.AuditHeaders = cfg.AuditHeaders()
+	if mode, err := match.ParseSetMode(cfg.SetMode); err == nil {
+		matchOpts.SetMode = mode
+	}
+	if len(cfg.RegionPriority) > 0 {
+		matchOpts.Regions = cfg.RegionPriority
+	}
+	if opts.dir == "" {
+		dir, err := cfg.ResolvedDATDir()
+		if err != nil {
+			fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+			return ExitError
+		}
+		opts.dir = dir
+	} else {
+		f := config.Default()
+		f.DATDir = opts.dir
+		dir, err := f.ResolvedDATDir()
+		if err != nil {
+			fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+			return ExitError
+		}
+		opts.dir = dir
+	}
+	if opts.dir == "" {
+		fmt.Fprintf(stderr, "yakipulse: dat directory is not configured; set dat_dir or pass --dir\n")
+		return ExitError
+	}
+	if opts.mode != "" {
+		mode, err := match.ParseSetMode(opts.mode)
+		if err != nil {
+			fmt.Fprintf(stderr, "yakipulse match inspect: %v\n", err)
+			return ExitUsage
+		}
+		matchOpts.SetMode = mode
+	}
+	if len(opts.regions) > 0 {
+		matchOpts.Regions = opts.regions
+	}
+	if opts.oneG1R != nil {
+		matchOpts.OneG1R = *opts.oneG1R
+	}
+
+	out, err := match.MatchDir(opts.dir, rest[0], matchOpts)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if len(out.Results) == 0 && len(out.Errors) == 0 {
+		fmt.Fprintf(stdout, "no hashable files in %s\n", out.Root)
+	}
+	for i, res := range out.Results {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		printMatchResult(stdout, res)
+	}
+	if len(out.Sets) > 0 {
+		fmt.Fprintln(stdout)
+		for _, set := range out.Sets {
+			printGameSet(stdout, set)
+		}
+	}
+	fmt.Fprintf(stdout, "\n%d dumps  %d matched  %d filtered  %d unmatched\n", len(out.Results), out.Matched, out.Filtered, out.Unmatched)
+	if len(out.Errors) == 0 {
+		return ExitOK
+	}
+	for _, err := range out.Errors {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+	}
+	return ExitError
+}
+
+type matchFlags struct {
+	dir     string
+	mode    string
+	regions []string
+	oneG1R  *bool
+}
+
+func takeMatchFlags(args []string) (matchFlags, []string, error) {
+	var flags matchFlags
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--dir":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--dir requires a path")
+			}
+			flags.dir = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--dir="):
+			flags.dir = strings.TrimPrefix(arg, "--dir=")
+			if flags.dir == "" {
+				return flags, nil, fmt.Errorf("--dir requires a path")
+			}
+		case arg == "--mode":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--mode requires a set mode")
+			}
+			flags.mode = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--mode="):
+			flags.mode = strings.TrimPrefix(arg, "--mode=")
+		case arg == "--regions":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("--regions requires a comma-separated list")
+			}
+			flags.regions = match.ParseRegions(args[i+1])
+			i++
+		case strings.HasPrefix(arg, "--regions="):
+			flags.regions = match.ParseRegions(strings.TrimPrefix(arg, "--regions="))
+		case arg == "--1g1r":
+			on := true
+			flags.oneG1R = &on
+		case arg == "--no-1g1r":
+			off := false
+			flags.oneG1R = &off
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return flags, rest, nil
+}
+
+func printMatchResult(stdout io.Writer, res match.Result) {
+	fmt.Fprintf(stdout, "Path:    %s\n", res.DisplayPath())
+	fmt.Fprintf(stdout, "Status:  %s\n", res.Status)
+	fmt.Fprintf(stdout, "Size:    %d\n", res.Digest.Size)
+	fmt.Fprintf(stdout, "CRC32:   %s\n", res.Digest.CRC32)
+	fmt.Fprintf(stdout, "SHA1:    %s\n", res.Digest.SHA1)
+	if res.Header.Skip > 0 {
+		fmt.Fprintf(stdout, "Header:  %s (%d bytes; payload hash used for matching, file unchanged)\n", res.Header.Format, res.Header.Skip)
+		fmt.Fprintf(stdout, "Payload: size=%d crc32=%s sha1=%s\n", res.Payload.Size, res.Payload.CRC32, res.Payload.SHA1)
+	} else {
+		fmt.Fprintf(stdout, "Header:  none\n")
+	}
+	if res.Audit != nil {
+		fmt.Fprintf(stdout, "Audit:   %s\n", res.Audit.Status)
+		for _, issue := range res.Audit.Issues {
+			fmt.Fprintf(stdout, "Issue:   %s\n", issue.String())
+		}
+	}
+	if res.Selected != nil && res.Selected.Game != nil && res.Selected.ROM != nil {
+		datName := ""
+		if res.Selected.Datafile != nil {
+			datName = res.Selected.Datafile.Header.Name
+			if datName == "" {
+				datName = res.Selected.Datafile.Header.SystemHint
+			}
+		}
+		fmt.Fprintf(stdout, "Match:   %s / %s / %s (%s %s)\n", emptyDash(datName), res.Selected.Game.Name, res.Selected.ROM.Name, res.Selected.HashKind, res.Selected.Algorithm)
+	}
+	if res.FilterReason != "" {
+		fmt.Fprintf(stdout, "Filter:  %s\n", res.FilterReason)
+	}
+}
+
+func printGameSet(stdout io.Writer, set match.GameSet) {
+	name := "-"
+	if set.Game != nil {
+		name = set.Game.Name
+	}
+	state := "incomplete"
+	if set.Complete {
+		state = "complete"
+	}
+	fmt.Fprintf(stdout, "Set:     %s  mode=%s  %s  required=%d missing=%d\n", name, set.Mode, state, len(set.Required), len(set.Missing))
+	for _, miss := range set.Missing {
+		fmt.Fprintf(stdout, "Missing: %s %s (%s in %s)\n", miss.Role, miss.Name, miss.Game, miss.Placement)
+	}
+}
+
 func emptyDash(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "-"
@@ -459,11 +666,12 @@ Usage:
   yakipulse dat inspect <name>  summarize one ingested DAT
   yakipulse hash inspect <path> hash a file, archive, or directory
   yakipulse audit inspect <path> audit cartridge headers without rewriting them
+  yakipulse match inspect <path> match dumps against DATs and apply 1G1R
   yakipulse help | --help       show this help
 
-Phase 04 audits NES, FDS, SNES, Atari 7800 / Lynx, PC Engine, and N64
-headers. Files are never stripped or rewritten. Matching, the sort
-engine, and the Daifuku TUI land in later phases.
+Phase 05 matches hashed dumps against ingested DATs, applies 1G1R region
+preferences, and expands MAME/FBNeo set modes. Headers are never stripped
+or rewritten. The sort engine and the Daifuku TUI land in later phases.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -500,5 +708,12 @@ func hashUsage() string {
 func auditUsage() string {
 	return `Usage:
   yakipulse audit inspect <path>   audit headers in a file, zip/7z archive, or directory
+`
+}
+
+func matchUsage() string {
+	return `Usage:
+  yakipulse match inspect [--dir DIR] [--mode MODE] [--regions LIST] [--1g1r|--no-1g1r] <path>
+      match a file, zip/7z archive, or directory against ingested DATs
 `
 }

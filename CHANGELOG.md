@@ -6,3 +6,4 @@
 - Phase 02 DAT ingestion: Logiqx XML, ClrMamePro `.dat`, MAME `-listxml`, zipped DATs, directory scanning, hash indexes, and `yakipulse dat list` / `dat inspect`.
 - Phase 03 hashing and archives: source-tree walking, CRC32/MD5/SHA-1, zip and 7z members, headerless payload hashes, archive safety guards, and `yakipulse hash inspect`.
 - Phase 04 header audit: NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800 / Lynx, PC Engine, and N64 byte-order reports, shared header detection, and `yakipulse audit inspect`. Headers are never stripped or rewritten.
+- Phase 05 matching and 1G1R: DAT hash matching for files and archive members, headerless payload matching, configurable region preferences and parent/clone resolution, MAME/FBNeo `fullnonmerged` / `nonmerged` / `split` / `merged` sets with BIOS and device ROMs, and `yakipulse match inspect`. Headers are never stripped or rewritten.
