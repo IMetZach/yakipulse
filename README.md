@@ -2,7 +2,7 @@
 
 YakiPulse (`yakipulse`) is a terminal ROM sorter and auditor for emulators. It matches DATs, applies 1G1R and region preferences, audits ROM headers without silently rewriting them, and can replay a saved sort from the CLI. Drawing goes through [Daifuku](https://github.com/IMetZach/daifuku). Shared suite packages come from [LibNuri](https://github.com/IMetZach/LibNuri). Part of the NuriNet suite.
 
-**Phase 07** writes RetroArch `.lpl` playlists for sorted games, runs a saved Replay headlessly (`yakipulse replay <name>`, `--dry-run`), and sends completion or error notices through LibNuri/notify to `MOCHIMUX_NOTIFY_SOCKET`. A missing or unavailable socket never fails a run. Headers are never stripped or rewritten. The TUI lands in a later phase. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
+**Phase 08** opens a Daifuku TUI with Tokyo Night themes (`tokyo-night`, `tokyo-night-storm`, `tokyo-night-light`), Command Palette (`Ctrl+P`), Quick Switcher (`Ctrl+K`), and a LibNuri file-browser overlay for source, DAT, and output directories. Mouse tracking stays off unless `mouse = true` or `--mouse`. Header repair is explicit: `yakipulse audit plan` writes nothing; `yakipulse audit repair --apply` writes a backup and a new file and never clobbers the original. The stdio MCP server stays off unless `mcp.enabled` is true and the process is started with `--headless`. See [docs/plans/build-plan.md](docs/plans/build-plan.md).
 
 ## License
 
@@ -16,9 +16,12 @@ GOTOOLCHAIN=local CGO_ENABLED=0 go build -o yakipulse ./cmd/yakipulse
 
 The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHAIN=local`) and do not use cgo.
 
-## CLI (Phase 07)
+## CLI (Phase 08)
 
 ```bash
+./yakipulse
+./yakipulse tui
+./yakipulse --headless --config ~/.config/yakipulse/config.toml
 ./yakipulse --version
 ./yakipulse standards
 ./yakipulse replay list
@@ -28,17 +31,23 @@ The module is `go 1.27` with no `toolchain` line. Builds are offline (`GOTOOLCHA
 ./yakipulse dat inspect --dir ~/dats "Nintendo - Nintendo Entertainment System"
 ./yakipulse hash inspect ~/roms/nes
 ./yakipulse audit inspect ~/roms/nes
+./yakipulse audit plan ~/roms/nes
+./yakipulse audit repair --apply ~/roms/nes
 ./yakipulse match inspect --dir ~/dats ~/roms/nes
 ./yakipulse sort --dry-run --dir ~/dats --out ~/sorted ~/roms/nes
 ./yakipulse sort --dir ~/dats --out ~/sorted ~/roms/nes
 ./yakipulse --help
 ```
 
+On a terminal, `yakipulse` with no arguments opens the TUI. `--headless` speaks MCP on stdin and stdout only when `[mcp] enabled = true`. Logs go to the state directory, never stdout. `--config` / `-c` selects the TOML file.
+
 `dat list` and `dat inspect` read `dat_dir` from config when `--dir` is omitted. Format detection uses file content, so a No-Intro `.dat` that is actually Logiqx XML still loads.
 
 `hash inspect` walks a file, archive, or directory and prints CRC32, MD5, SHA-1, and size. For NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, and PC Engine dumps it also prints the headerless payload hash.
 
 `audit inspect` walks the same paths and reports header status for NES iNES / NES 2.0, FDS, SNES SMC/SWC, Atari 7800, Atari Lynx, PC Engine, and N64 byte order. Dirty bytes, size mismatches, checksum problems, and non-canonical N64 dumps are flagged. Headers are never stripped or rewritten.
+
+`audit plan` shows the before/after header bytes and checksums for dumps that have a safe repair. `audit repair` without `--apply` is the same plan. `--apply` writes `<name>.bak` and `<name>.repaired.<ext>` and leaves the original file unchanged.
 
 `match inspect` hashes the same paths and matches each dump against DATs in `--dir` or config `dat_dir`. Headered cartridge dumps match on the headerless payload hash. 1G1R keeps one regional dump per parent/clone group using `region_priority`. Arcade sets expand `fullnonmerged`, `nonmerged`, `split`, and `merged` layouts, including BIOS and device ROMs.
 
@@ -75,6 +84,7 @@ one_game_one_rom = true
 region_priority = ["USA", "Europe", "World", "Japan"]
 set_mode = "split"             # fullnonmerged | nonmerged | split | merged
 theme = "tokyo-night"          # tokyo-night | tokyo-night-storm | tokyo-night-light
+mouse = false                  # Daifuku mouse tracking stays off unless true
 
 [folders]
 nes = "nes"
@@ -88,6 +98,10 @@ audit = true
 
 [mcp]
 enabled = false
+
+[paths]
+state = ""
+cache = ""
 ```
 
 ## Test

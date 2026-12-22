@@ -6,23 +6,33 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/IMetZach/yakipulse/internal/app"
 	"github.com/IMetZach/yakipulse/internal/config"
 	"github.com/IMetZach/yakipulse/internal/dat"
 	"github.com/IMetZach/yakipulse/internal/hash"
 	"github.com/IMetZach/yakipulse/internal/header"
 	"github.com/IMetZach/yakipulse/internal/match"
+	"github.com/IMetZach/yakipulse/internal/mcp"
 	"github.com/IMetZach/yakipulse/internal/notice"
 	"github.com/IMetZach/yakipulse/internal/pipeline"
 	"github.com/IMetZach/yakipulse/internal/playlist"
+	"github.com/IMetZach/yakipulse/internal/repair"
 	romsort "github.com/IMetZach/yakipulse/internal/sort"
 	"github.com/IMetZach/yakipulse/internal/standards"
+	"github.com/IMetZach/yakipulse/internal/storage"
 	"github.com/IMetZach/yakipulse/internal/version"
 )
+
+// configPath is the TOML file selected by --config / -c. Empty uses the default.
+var configPath string
 
 const (
 	ExitOK    = 0
@@ -37,37 +47,191 @@ func Main(args []string) int {
 
 // MainIO is Main with explicit stdio, used by tests.
 func MainIO(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
+	opts, rest, err := takeGlobalFlags(args)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitUsage
+	}
+	configPath = opts.configPath
+
+	if opts.headless {
+		return cmdHeadless(opts, stdout, stderr)
+	}
+
+	if len(rest) == 0 {
+		if stdoutIsTerminal(stdout) {
+			return cmdTUI(opts, stderr)
+		}
 		fmt.Fprint(stdout, usage())
 		return ExitOK
 	}
 
-	switch args[0] {
+	switch rest[0] {
 	case "-h", "--help", "help":
 		fmt.Fprint(stdout, usage())
 		return ExitOK
 	case "-V", "--version", "version":
 		fmt.Fprintf(stdout, "yakipulse %s\n", version.String())
 		return ExitOK
+	case "tui":
+		return cmdTUI(opts, stderr)
 	case "standards":
-		return cmdStandards(args[1:], stdout, stderr)
+		return cmdStandards(rest[1:], stdout, stderr)
 	case "replay":
-		return cmdReplay(args[1:], stdout, stderr)
+		return cmdReplay(rest[1:], stdout, stderr)
 	case "dat":
-		return cmdDAT(args[1:], stdout, stderr)
+		return cmdDAT(rest[1:], stdout, stderr)
 	case "hash":
-		return cmdHash(args[1:], stdout, stderr)
+		return cmdHash(rest[1:], stdout, stderr)
 	case "audit":
-		return cmdAudit(args[1:], stdout, stderr)
+		return cmdAudit(rest[1:], stdout, stderr)
 	case "match":
-		return cmdMatch(args[1:], stdout, stderr)
+		return cmdMatch(rest[1:], stdout, stderr)
 	case "sort":
-		return cmdSort(args[1:], stdout, stderr)
+		return cmdSort(rest[1:], stdout, stderr)
 	default:
-		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", args[0])
+		fmt.Fprintf(stderr, "yakipulse: unknown command %q\n", rest[0])
 		fmt.Fprint(stderr, usage())
 		return ExitUsage
 	}
+}
+
+type globalFlags struct {
+	headless   bool
+	configPath string
+	mouse      bool
+}
+
+func takeGlobalFlags(args []string) (globalFlags, []string, error) {
+	var flags globalFlags
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--headless":
+			flags.headless = true
+		case arg == "--mouse":
+			flags.mouse = true
+		case arg == "--config" || arg == "-c":
+			if i+1 >= len(args) {
+				return flags, nil, fmt.Errorf("%s requires a path", arg)
+			}
+			flags.configPath = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--config="):
+			flags.configPath = strings.TrimPrefix(arg, "--config=")
+			if flags.configPath == "" {
+				return flags, nil, fmt.Errorf("--config requires a path")
+			}
+		default:
+			rest = append(rest, arg)
+			rest = append(rest, args[i+1:]...)
+			return flags, rest, nil
+		}
+	}
+	return flags, rest, nil
+}
+
+func loadConfig() (config.File, error) {
+	return config.LoadOrDefault(configPath)
+}
+
+func stdoutIsTerminal(stdout io.Writer) bool {
+	f, ok := stdout.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return info.Mode()&os.ModeCharDevice != 0
+}
+
+func cmdTUI(opts globalFlags, stderr io.Writer) int {
+	cfg, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	stateDir, err := cfg.StateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if err := config.EnsureStateDir(stateDir); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	unlock, err := storage.Lock(stateDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	defer unlock()
+	path := configPath
+	if path == "" {
+		path = config.ConfigPath()
+	}
+	if err := app.Run(app.Options{Config: cfg, ConfigPath: path, Mouse: opts.mouse || cfg.MouseEnabled()}); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	return ExitOK
+}
+
+func cmdHeadless(opts globalFlags, stdout, stderr io.Writer) int {
+	cfg, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if err := mcp.Check(cfg.MCPEnabled()); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	stateDir, err := cfg.StateDir()
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if err := config.EnsureStateDir(stateDir); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	unlock, err := storage.Lock(stateDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	defer unlock()
+	logger, closeLog, err := openLogger(stateDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if closeLog != nil {
+		defer closeLog()
+	}
+	path := configPath
+	if path == "" {
+		path = config.ConfigPath()
+	}
+	if err := mcp.Serve(context.Background(), cfg, path, version.String(), logger); err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	return ExitOK
+}
+
+func openLogger(stateDir string) (*slog.Logger, func(), error) {
+	path := filepath.Join(stateDir, "yakipulse.log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil
+	}
+	logger := slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	return logger, func() { _ = f.Close() }, nil
 }
 
 func cmdStandards(args []string, stdout, stderr io.Writer) int {
@@ -370,7 +534,7 @@ func resolveDATDir(override string) (string, error) {
 		}
 		return dir, nil
 	}
-	cfg, err := config.LoadOrDefault("")
+	cfg, err := loadConfig()
 	if err != nil {
 		return "", err
 	}
@@ -469,17 +633,32 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		}
 		return ExitOK
 	}
-	if args[0] != "inspect" {
+	switch args[0] {
+	case "inspect":
+		if len(args) != 2 {
+			fmt.Fprint(stderr, "yakipulse audit inspect: need a file, archive, or directory path\n")
+			fmt.Fprint(stderr, auditUsage())
+			return ExitUsage
+		}
+		return cmdAuditInspect(args[1], stdout, stderr)
+	case "plan":
+		if len(args) != 2 {
+			fmt.Fprint(stderr, "yakipulse audit plan: need a file, archive, or directory path\n")
+			fmt.Fprint(stderr, auditUsage())
+			return ExitUsage
+		}
+		return cmdAuditPlan(args[1], stdout, stderr)
+	case "repair":
+		return cmdAuditRepair(args[1:], stdout, stderr)
+	default:
 		fmt.Fprintf(stderr, "yakipulse audit: unknown subcommand %q\n", args[0])
 		fmt.Fprint(stderr, auditUsage())
 		return ExitUsage
 	}
-	if len(args) != 2 {
-		fmt.Fprint(stderr, "yakipulse audit inspect: need a file, archive, or directory path\n")
-		fmt.Fprint(stderr, auditUsage())
-		return ExitUsage
-	}
-	result, err := header.AuditPath(args[1])
+}
+
+func cmdAuditInspect(path string, stdout, stderr io.Writer) int {
+	result, err := header.AuditPath(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 		return ExitError
@@ -508,6 +687,104 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 	}
 	return ExitError
+}
+
+func cmdAuditPlan(path string, stdout, stderr io.Writer) int {
+	plans, err := repair.PlanPath(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	if len(plans) == 0 {
+		fmt.Fprintf(stdout, "no repairable dumps in %s\n", path)
+		return ExitOK
+	}
+	for i, plan := range plans {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		printRepairPlan(stdout, plan)
+	}
+	return ExitOK
+}
+
+func cmdAuditRepair(args []string, stdout, stderr io.Writer) int {
+	apply := false
+	var rest []string
+	for _, arg := range args {
+		switch arg {
+		case "--apply":
+			apply = true
+		case "-h", "--help":
+			fmt.Fprint(stdout, auditUsage())
+			return ExitOK
+		default:
+			if strings.HasPrefix(arg, "-") {
+				fmt.Fprintf(stderr, "yakipulse audit repair: unknown flag %q\n", arg)
+				return ExitUsage
+			}
+			rest = append(rest, arg)
+		}
+	}
+	if len(rest) != 1 {
+		fmt.Fprint(stderr, "yakipulse audit repair: need a file, archive, or directory path\n")
+		fmt.Fprint(stderr, auditUsage())
+		return ExitUsage
+	}
+	plans, err := repair.PlanPath(rest[0])
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	for i, plan := range plans {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		printRepairPlan(stdout, plan)
+	}
+	if !apply {
+		fmt.Fprintln(stdout, "\nplan only: pass --apply to write backups and new repaired files; originals stay unchanged")
+		return ExitOK
+	}
+	opts := repair.DefaultOptions()
+	opts.Confirm = true
+	results, err := repair.ApplyAll(plans, opts)
+	if err != nil {
+		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
+		return ExitError
+	}
+	wrote := 0
+	for _, res := range results {
+		if res.Wrote {
+			wrote++
+			fmt.Fprintf(stdout, "wrote %s (backup %s); original %s unchanged\n", res.Plan.Dest, emptyDash(res.Plan.Backup), res.Plan.Path)
+		}
+	}
+	fmt.Fprintf(stdout, "\n%d repaired files written\n", wrote)
+	return ExitOK
+}
+
+func printRepairPlan(stdout io.Writer, plan repair.Plan) {
+	path := plan.Path
+	if plan.Member != "" {
+		path = plan.Path + "!" + plan.Member
+	}
+	fmt.Fprintf(stdout, "Path:    %s\n", path)
+	fmt.Fprintf(stdout, "Before:  %s  crc32=%s sha1=%s\n", emptyDash(plan.BeforeHead), plan.BeforeHash.CRC32, plan.BeforeHash.SHA1)
+	fmt.Fprintf(stdout, "After:   %s  crc32=%s sha1=%s\n", emptyDash(plan.AfterHead), plan.AfterHash.CRC32, plan.AfterHash.SHA1)
+	if plan.Repairable {
+		for _, action := range plan.Actions {
+			fmt.Fprintf(stdout, "Action:  %s (%s)\n", action.Kind, action.Summary)
+		}
+		if plan.Dest != "" {
+			fmt.Fprintf(stdout, "Dest:    %s\n", plan.Dest)
+		}
+		if plan.Backup != "" {
+			fmt.Fprintf(stdout, "Backup:  %s\n", plan.Backup)
+		}
+		return
+	}
+	fmt.Fprintf(stdout, "Skip:    %s\n", emptyDash(plan.SkipReason))
 }
 
 func printAuditReport(stdout io.Writer, rep header.Report) {
@@ -554,7 +831,7 @@ func cmdMatch(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, matchUsage())
 		return ExitUsage
 	}
-	cfg, err := config.LoadOrDefault("")
+	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 		return ExitError
@@ -753,7 +1030,7 @@ func cmdSort(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, sortUsage())
 		return ExitUsage
 	}
-	cfg, err := config.LoadOrDefault("")
+	cfg, err := loadConfig()
 	if err != nil {
 		fmt.Fprintf(stderr, "yakipulse: %v\n", err)
 		return ExitError
@@ -922,7 +1199,9 @@ func usage() string {
 	return `yakipulse — terminal ROM sorter and auditor
 
 Usage:
-  yakipulse                     show this help
+  yakipulse                     open the TUI on a terminal, otherwise show this help
+  yakipulse tui                 open the Daifuku terminal UI
+  yakipulse --headless          serve stdio MCP when mcp.enabled is true
   yakipulse version | --version print version
   yakipulse standards           list built-in folder-standard presets
   yakipulse replay list         list saved Replays
@@ -931,14 +1210,17 @@ Usage:
   yakipulse dat inspect <name>  summarize one ingested DAT
   yakipulse hash inspect <path> hash a file, archive, or directory
   yakipulse audit inspect <path> audit cartridge headers without rewriting them
+  yakipulse audit plan <path>   plan header repairs without writing
+  yakipulse audit repair [--apply] <path>  write backups and new files after --apply
   yakipulse match inspect <path> match dumps against DATs and apply 1G1R
   yakipulse sort [--dry-run] <path> copy or move matched dumps into the output directory
   yakipulse help | --help       show this help
 
-Phase 07 writes RetroArch .lpl playlists, runs saved Replays headlessly,
-and sends completion notices to MochiMux when MOCHIMUX_NOTIFY_SOCKET is
-set. Dry-run plans every action before any write. Headers are never
-stripped or rewritten. The Daifuku TUI lands later.
+Phase 08 opens a Daifuku TUI with Tokyo Night themes, Ctrl+P, Ctrl+K,
+and a file-browser overlay. Header repair is explicit: backups and new
+files only, never an in-place rewrite. Stdio MCP stays off unless
+mcp.enabled is true and the process is started with --headless.
+--config / -c selects config.toml. --mouse opts into Daifuku mouse tracking.
 
 Config:  ` + config.ConfigPath() + `
 Replays: ` + config.ReplayDir() + `/<name>.toml
@@ -973,7 +1255,9 @@ func hashUsage() string {
 
 func auditUsage() string {
 	return `Usage:
-  yakipulse audit inspect <path>   audit headers in a file, zip/7z archive, or directory
+  yakipulse audit inspect <path>          audit headers in a file, zip/7z archive, or directory
+  yakipulse audit plan <path>             plan header repairs without writing
+  yakipulse audit repair [--apply] <path> write backups and new files only with --apply
 `
 }
 

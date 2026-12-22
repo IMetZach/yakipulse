@@ -36,8 +36,9 @@ const (
 	DefaultTheme                = "tokyo-night"
 	DefaultSetMode              = "split"
 
-	fileMode = 0o644
-	dirMode  = 0o755
+	fileMode     = 0o644
+	dirMode      = 0o755
+	stateDirMode = 0o700
 
 	maxReplayName = 64
 )
@@ -51,6 +52,12 @@ type Headers struct {
 // MCP is the [mcp] table. The stdio MCP server stays off unless enabled.
 type MCP struct {
 	Enabled *bool `toml:"enabled,omitempty"`
+}
+
+// Paths is the [paths] table. Empty values keep the XDG defaults.
+type Paths struct {
+	State string `toml:"state,omitempty"`
+	Cache string `toml:"cache,omitempty"`
 }
 
 // File is a strongly typed YakiPulse configuration or Replay body.
@@ -71,8 +78,10 @@ type File struct {
 	RegionPriority       []string          `toml:"region_priority,omitempty"`
 	SetMode              string            `toml:"set_mode,omitempty"`
 	Theme                string            `toml:"theme,omitempty"`
+	Mouse                *bool             `toml:"mouse,omitempty"`
 	Headers              Headers           `toml:"headers,omitempty"`
 	MCP                  MCP               `toml:"mcp,omitempty"`
+	Paths                Paths             `toml:"paths,omitempty"`
 }
 
 // Replay is a named saved configuration.
@@ -203,6 +212,12 @@ func (f File) Validate() error {
 	if err := oneOf("theme", f.Theme, "tokyo-night", "tokyo-night-storm", "tokyo-night-light"); err != nil {
 		return err
 	}
+	if _, err := expandOptional(f.Paths.State); err != nil {
+		return fmt.Errorf("paths.state: %w", err)
+	}
+	if _, err := expandOptional(f.Paths.Cache); err != nil {
+		return fmt.Errorf("paths.cache: %w", err)
+	}
 	if f.Headers.AutoStrip != nil && *f.Headers.AutoStrip {
 		return fmt.Errorf("headers.auto_strip is not supported; YakiPulse never silently strips or rewrites headers")
 	}
@@ -255,6 +270,64 @@ func (f File) AuditHeaders() bool {
 // MCPEnabled reports whether the stdio MCP server is enabled. Default is false.
 func (f File) MCPEnabled() bool {
 	return f.MCP.Enabled != nil && *f.MCP.Enabled
+}
+
+// MouseEnabled reports whether the TUI should pass Daifuku WithMouse.
+// Mouse tracking stays off unless the config opts in.
+func (f File) MouseEnabled() bool {
+	return f.Mouse != nil && *f.Mouse
+}
+
+// ThemeSearchPaths lists user theme directories: themes beside config.toml,
+// then the shared ~/.config/nuri/themes directory.
+func ThemeSearchPaths() []string {
+	return []string{
+		filepath.Join(ConfigDir(), "themes"),
+		filepath.Join(xdg.SharedConfigDir(), "themes"),
+	}
+}
+
+// StateDir returns paths.state when set, otherwise the XDG state directory.
+func (f File) StateDir() (string, error) {
+	if dir, err := expandOptional(f.Paths.State); err != nil {
+		return "", err
+	} else if dir != "" {
+		return dir, nil
+	}
+	return xdg.StateDir(App), nil
+}
+
+// CacheDir returns paths.cache when set, otherwise the XDG cache directory.
+func (f File) CacheDir() (string, error) {
+	if dir, err := expandOptional(f.Paths.Cache); err != nil {
+		return "", err
+	} else if dir != "" {
+		return dir, nil
+	}
+	return xdg.CacheDir(App), nil
+}
+
+// EnsureStateDir creates the state directory with mode 0700.
+func EnsureStateDir(dir string) error {
+	if err := os.MkdirAll(dir, stateDirMode); err != nil {
+		return err
+	}
+	return os.Chmod(dir, stateDirMode)
+}
+
+// Save writes f to path after encoding and validating it.
+func Save(path string, f File) error {
+	data, err := Encode(f)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, fileMode); err != nil {
+		return err
+	}
+	return os.Chmod(path, fileMode)
 }
 
 // UseOneG1R reports whether 1G1R selection is enabled. Default is true.
@@ -367,10 +440,11 @@ func rejectUnknown(md toml.MetaData, path string) error {
 		"folders": true, "source_priority": true, "uniform_archive": true,
 		"archives": true, "duplicate_policy": true, "multi_duplicate_policy": true,
 		"unmatched_policy": true, "action": true, "one_game_one_rom": true, "region_priority": true,
-		"set_mode": true, "theme": true, "headers": true, "mcp": true,
+		"set_mode": true, "theme": true, "mouse": true, "headers": true, "mcp": true, "paths": true,
 	}
 	knownHeaders := map[string]bool{"audit": true, "auto_strip": true}
 	knownMCP := map[string]bool{"enabled": true}
+	knownPaths := map[string]bool{"state": true, "cache": true}
 	for _, key := range md.Undecoded() {
 		if len(key) == 0 {
 			continue
@@ -383,6 +457,10 @@ func rejectUnknown(md toml.MetaData, path string) error {
 		case "mcp":
 			if len(key) > 1 && !knownMCP[key[1]] {
 				return fmt.Errorf("config %s: unknown key %s in [mcp]", pathLabel(path), strings.Join(key[1:], "."))
+			}
+		case "paths":
+			if len(key) > 1 && !knownPaths[key[1]] {
+				return fmt.Errorf("config %s: unknown key %s in [paths]", pathLabel(path), strings.Join(key[1:], "."))
 			}
 		case "folders", "archives":
 			// Map keys are system IDs; Validate checks them.
