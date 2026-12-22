@@ -25,6 +25,15 @@ func TestDefaultValidates(t *testing.T) {
 	if !f.AuditHeaders() {
 		t.Fatal("header audit should default on")
 	}
+	if !f.UseOneG1R() {
+		t.Fatal("1G1R should default on")
+	}
+	if f.SetMode != "split" {
+		t.Fatalf("set_mode = %q", f.SetMode)
+	}
+	if len(f.RegionPriority) != 4 || f.RegionPriority[0] != "USA" {
+		t.Fatalf("region_priority = %v", f.RegionPriority)
+	}
 	if f.MCPEnabled() {
 		t.Fatal("mcp should default off")
 	}
@@ -62,6 +71,9 @@ func TestParseRejectsUnknownAndBadEnums(t *testing.T) {
 		t.Fatal("expected auto_strip rejection")
 	} else if !strings.Contains(err.Error(), "never silently strips") {
 		t.Fatalf("error = %v", err)
+	}
+	if _, err := Parse([]byte("set_mode = \"merged-split\"\n"), "bad.toml"); err == nil {
+		t.Fatal("expected invalid set_mode")
 	}
 }
 

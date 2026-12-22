@@ -33,6 +33,7 @@ const (
 	DefaultMultiDuplicatePolicy = "numbered"
 	DefaultUnmatchedPolicy      = "leave"
 	DefaultTheme                = "tokyo-night"
+	DefaultSetMode              = "split"
 
 	fileMode = 0o644
 	dirMode  = 0o755
@@ -63,6 +64,9 @@ type File struct {
 	DuplicatePolicy      string            `toml:"duplicate_policy,omitempty"`
 	MultiDuplicatePolicy string            `toml:"multi_duplicate_policy,omitempty"`
 	UnmatchedPolicy      string            `toml:"unmatched_policy,omitempty"`
+	OneGameOneROM        *bool             `toml:"one_game_one_rom,omitempty"`
+	RegionPriority       []string          `toml:"region_priority,omitempty"`
+	SetMode              string            `toml:"set_mode,omitempty"`
 	Theme                string            `toml:"theme,omitempty"`
 	Headers              Headers           `toml:"headers,omitempty"`
 	MCP                  MCP               `toml:"mcp,omitempty"`
@@ -179,6 +183,17 @@ func (f File) Validate() error {
 	if err := oneOf("unmatched_policy", f.UnmatchedPolicy, "leave", "move"); err != nil {
 		return err
 	}
+	if err := oneOf("set_mode", f.SetMode, "fullnonmerged", "nonmerged", "split", "merged"); err != nil {
+		return err
+	}
+	if len(f.RegionPriority) == 0 {
+		return fmt.Errorf("region_priority must list at least one region")
+	}
+	for _, region := range f.RegionPriority {
+		if strings.TrimSpace(region) == "" {
+			return fmt.Errorf("region_priority contains an empty region")
+		}
+	}
 	if err := oneOf("theme", f.Theme, "tokyo-night", "tokyo-night-storm", "tokyo-night-light"); err != nil {
 		return err
 	}
@@ -226,6 +241,14 @@ func (f File) AuditHeaders() bool {
 // MCPEnabled reports whether the stdio MCP server is enabled. Default is false.
 func (f File) MCPEnabled() bool {
 	return f.MCP.Enabled != nil && *f.MCP.Enabled
+}
+
+// UseOneG1R reports whether 1G1R selection is enabled. Default is true.
+func (f File) UseOneG1R() bool {
+	if f.OneGameOneROM == nil {
+		return true
+	}
+	return *f.OneGameOneROM
 }
 
 // Folder returns the destination folder for a canonical system ID.
@@ -279,6 +302,16 @@ func (f *File) applyDefaults() {
 	if f.Theme == "" {
 		f.Theme = DefaultTheme
 	}
+	if f.SetMode == "" {
+		f.SetMode = DefaultSetMode
+	}
+	if f.OneGameOneROM == nil {
+		on := true
+		f.OneGameOneROM = &on
+	}
+	if len(f.RegionPriority) == 0 {
+		f.RegionPriority = []string{"USA", "Europe", "World", "Japan"}
+	}
 	if f.Folders == nil {
 		f.Folders = map[string]string{}
 	}
@@ -316,7 +349,8 @@ func rejectUnknown(md toml.MetaData, path string) error {
 		"output_dir": true, "dat_dir": true, "folder_standard": true,
 		"folders": true, "source_priority": true, "uniform_archive": true,
 		"archives": true, "duplicate_policy": true, "multi_duplicate_policy": true,
-		"unmatched_policy": true, "theme": true, "headers": true, "mcp": true,
+		"unmatched_policy": true, "one_game_one_rom": true, "region_priority": true,
+		"set_mode": true, "theme": true, "headers": true, "mcp": true,
 	}
 	knownHeaders := map[string]bool{"audit": true, "auto_strip": true}
 	knownMCP := map[string]bool{"enabled": true}

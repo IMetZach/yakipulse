@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/IMetZach/yakipulse/internal/config"
+	"github.com/IMetZach/yakipulse/internal/hash"
 )
 
 func TestVersionAndHelp(t *testing.T) {
@@ -44,6 +45,9 @@ func TestVersionAndHelp(t *testing.T) {
 		t.Fatalf("help = %q", stdout.String())
 	}
 	if !strings.Contains(stdout.String(), "yakipulse audit inspect") {
+		t.Fatalf("help = %q", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "yakipulse match inspect") {
 		t.Fatalf("help = %q", stdout.String())
 	}
 }
@@ -260,4 +264,75 @@ func TestAuditRequiresPath(t *testing.T) {
 	if code := MainIO([]string{"audit", "inspect"}, &stdout, &stderr); code != ExitUsage {
 		t.Fatalf("exit %d", code)
 	}
+}
+
+func TestMatchInspect(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", root)
+	t.Setenv("HOME", root)
+	datDir := filepath.Join(root, "dats")
+	romDir := filepath.Join(root, "roms")
+	if err := os.MkdirAll(datDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(romDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("CLI-MATCH-PAYLOAD")
+	headered := append([]byte{'N', 'E', 'S', 0x1a, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, payload...)
+	romPath := filepath.Join(romDir, "game.nes")
+	if err := os.WriteFile(romPath, headered, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item := hash.HashBytes(headered, "game.nes")
+	datXML := `<?xml version="1.0"?>
+<datafile>
+	<header><name>Nintendo - Nintendo Entertainment System</name></header>
+	<game name="CLI Game (USA)">
+		<description>CLI Game (USA)</description>
+		<rom name="game.nes" size="` + fmtIntCLI(item.Payload.Size) + `" crc="` + item.Payload.CRC32 + `" sha1="` + item.Payload.SHA1 + `"/>
+	</game>
+</datafile>`
+	if err := os.WriteFile(filepath.Join(datDir, "nes.dat"), []byte(datXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"match", "inspect", "--dir", datDir, romPath}, &stdout, &stderr); code != ExitOK {
+		t.Fatalf("exit %d stderr %s stdout %s", code, stderr.String(), stdout.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"Status:  matched", "CLI Game (USA)", "payload", "Header:  iNES", "file unchanged"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("match inspect missing %q\n%s", want, out)
+		}
+	}
+	got, err := os.ReadFile(romPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, headered) {
+		t.Fatal("match inspect rewrote the dump")
+	}
+}
+
+func TestMatchRequiresPath(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := MainIO([]string{"match", "inspect"}, &stdout, &stderr); code != ExitUsage {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func fmtIntCLI(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
 }
