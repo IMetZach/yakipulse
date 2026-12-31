@@ -182,6 +182,13 @@ make package-dry-run
 
 GitHub Actions runs this set on Linux and macOS (`.github/workflows/test.yml`), cross-builds every package architecture, and dry-runs `.deb`, RPM, and Homebrew artifacts on pull requests. A future `v*` tag attaches those artifacts to a GitHub Release (`.github/workflows/release.yml`).
 
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) is the running Keep a Changelog log. Unreleased
+work stays at the top. Released versions are dated and linked. Contribution
+and agent rules for that file are in [CONTRIBUTING.md](CONTRIBUTING.md) and
+[AGENTS.md](AGENTS.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE). Dependencies are permissive (MIT, BSD, Apache-2.0, ISC). The About overlay and `yakipulse --version` print the SPDX identifier `MIT`.
